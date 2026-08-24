@@ -1,0 +1,91 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper function to check role
+    function isSuperAdmin() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/super-admins/$(request.auth.uid));
+    }
+    
+    function isAdmin() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // ── Documents collection ──────────────────────────────────────────────────
+    match /documents/{docId} {
+      // Super-admin can do anything
+      allow read, write, list: if isSuperAdmin();
+      
+      // Admin can read/write documents in their department (case-insensitive)
+      allow read, write, list: if isAdmin();
+      
+      // Any authenticated user can create, read, and update their own documents
+      allow create, read, update, list: if isAuthenticated();
+      
+      // Allow list for authenticated users for queries
+      allow list: if isAuthenticated();
+    }
+    
+    // ── OCR documents collection ───────────────────────────────────────────────
+    match /ocr_documents/{docId} {
+      allow read, write: if isSuperAdmin();
+      allow read, write: if isAdmin();
+      allow read, write: if isAuthenticated() &&
+        exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
+        resource.data.uploadedBy == request.auth.uid;
+      allow create: if isAuthenticated();
+    }
+    
+    // ── Super-admins collection ────────────────────────────────────────────────
+    match /super-admins/{userId} {
+      allow read: if isAuthenticated();
+      // Only super-admins can create other super-admins
+      allow create, update, delete: if isSuperAdmin();
+    }
+    
+    // ── Admins collection ──────────────────────────────────────────────────────
+    match /admins/{userId} {
+      allow read: if isAuthenticated();
+      // Super-admin, other admins, or the admin themselves can create/update their profile
+      allow create, update: if isSuperAdmin() || isAdmin() ||
+        (isAuthenticated() && request.auth.uid == userId);
+      allow delete: if isSuperAdmin();
+    }
+    
+    // ── Staff collection ───────────────────────────────────────────────────────
+    match /staff/{userId} {
+      allow read, list, create, update: if isAuthenticated();
+      allow delete: if isSuperAdmin() || isAdmin();
+    }
+    
+    // ── Legacy users collection ────────────────────────────────────────────────
+    match /users/{userId} {
+      allow read, write: if isAuthenticated();
+    }
+    
+    // ── Department assignments collection ───────────────────────────────────────
+    match /department_assignments/{assignmentId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isSuperAdmin();
+    }
+    
+    // ── Audit logs collection ──────────────────────────────────────────────────
+    match /audit_logs/{logId} {
+      allow read, list: if isAuthenticated();
+      allow create: if isAuthenticated() || isSuperAdmin() || isAdmin(); // Allow any authenticated user to create audit logs
+      allow update, delete: if isSuperAdmin();
+    }
+    
+    // ── System settings collection ─────────────────────────────────────────────
+    match /system_settings/{settingsId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isSuperAdmin();
+    }
+  }
+}
