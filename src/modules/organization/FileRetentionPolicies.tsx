@@ -1,7 +1,7 @@
 import { DatabaseZap, Clock3, ShieldCheck, Layers3 } from 'lucide-react'
 import SettingsCard from '../../components/organization/SettingsCard'
 import SectionCard from '../../components/organization/SectionCard'
-import type { RetentionPolicyData } from '../../pages/super-admin/Organization'
+import type { RetentionPolicyData } from '../../types/organization'
 
 interface FileRetentionPoliciesProps {
   data: RetentionPolicyData

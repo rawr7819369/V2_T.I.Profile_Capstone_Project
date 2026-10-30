@@ -2,7 +2,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { X, UserPlus, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
-import { createUser } from '../../firebase/firestore'
+import { createUser } from '../../supabase/profiles'
 import { useAuth } from '../../hooks/useAuth'
 import type { CreateUserPayload, UserRole } from '../../types/auth'
 
@@ -85,7 +85,7 @@ export default function CreateUserModal({ open, onClose, onCreated }: CreateUser
         employeeId: userProfile?.role === 'super-admin' ? data.employeeId : undefined,
         phone: data.phone || undefined,
       }
-      await createUser(payload, currentUser!.uid)
+      await createUser(payload, currentUser!.id)
       setSuccessMsg(`User "${data.fullName}" created successfully as ${data.role}.`)
       reset()
       onCreated?.()

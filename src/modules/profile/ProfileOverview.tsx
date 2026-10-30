@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { Camera, Download, Loader2, Mail, PencilLine, Save, ShieldCheck, X } from 'lucide-react'
+import { Download, Loader2, Mail, PencilLine, Save, ShieldCheck, X } from 'lucide-react'
 import ProfileAvatar from '../../components/profile/ProfileAvatar'
 import { useAuth } from '../../hooks/useAuth'
-import { updateUser } from '../../firebase/firestore'
+import { updateUser } from '../../supabase/profiles'
 
 export default function ProfileOverview() {
   const { userProfile, refreshProfile, currentUser } = useAuth()
@@ -37,7 +37,7 @@ export default function ProfileOverview() {
     if (!currentUser) return
     setSaving(true)
     try {
-      await updateUser(currentUser.uid, {
+      await updateUser(currentUser.id, {
         fullName: draftProfile.fullName,
         phone: draftProfile.phone,
         institution: draftProfile.institution,

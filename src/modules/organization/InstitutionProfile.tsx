@@ -4,7 +4,7 @@ import SettingsCard from '../../components/organization/SettingsCard'
 import FormSection from '../../components/organization/FormSection'
 import ImageUploader from '../../components/organization/ImageUploader'
 import LogoUploader from '../../components/organization/LogoUploader'
-import type { InstitutionProfileData } from '../../pages/super-admin/Organization'
+import type { InstitutionProfileData } from '../../types/organization'
 
 interface InstitutionProfileProps {
   data: InstitutionProfileData

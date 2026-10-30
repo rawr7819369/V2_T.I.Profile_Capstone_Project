@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import { ArrowRight, ShieldCheck, UsersRound } from 'lucide-react'
-import type { RoleRecord } from '../../pages/super-admin/RolesPermissions'
+import type { RoleRecord } from '../../types/roles'
 
 interface RoleCardProps {
   role: RoleRecord

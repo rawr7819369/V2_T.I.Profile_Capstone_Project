@@ -1,8 +1,21 @@
-import type { Timestamp } from 'firebase/firestore'
+import type { User as SupabaseUser } from '@supabase/supabase-js'
 
 export type UserRole = 'super-admin' | 'admin' | 'staff'
-export type UserStatus = 'active' | 'deactivated' | 'suspended' | 'locked' | 'pending'
 
+export type UserStatus =
+  | 'active'
+  | 'deactivated'
+  | 'suspended'
+  | 'locked'
+  | 'pending'
+
+/**
+ * Application-level user profile.
+ *
+ * `uid` corresponds to the Supabase Auth user's `id`.
+ * We keep the `uid` property so the existing application
+ * components do not need to be rewritten during migration.
+ */
 export interface FirestoreUser {
   uid: string
   email: string
@@ -14,9 +27,9 @@ export interface FirestoreUser {
   phone: string
   status: UserStatus
   createdBy: string
-  createdAt: Timestamp | object
-  updatedAt: Timestamp | object
-  lastLoginAt?: Timestamp | object
+  createdAt: string | null
+  updatedAt: string | null
+  lastLoginAt?: string | null
   avatar?: string
   officeLocation?: string
   gender?: string
@@ -25,10 +38,16 @@ export interface FirestoreUser {
 }
 
 export interface AuthContextValue {
-  currentUser: import('firebase/auth').User | null
+  currentUser: SupabaseUser | null
   userProfile: FirestoreUser | null
   loading: boolean
-  signIn: (email: string, password: string) => Promise<{ user: import('firebase/auth').User; profile: FirestoreUser }>
+  signIn: (
+    email: string,
+    password: string
+  ) => Promise<{
+    user: SupabaseUser
+    profile: FirestoreUser
+  }>
   signOut: () => Promise<void>
   refreshProfile: () => Promise<void>
 }

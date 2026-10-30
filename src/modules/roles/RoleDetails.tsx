@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, ShieldCheck } from 'lucide-react'
-import type { RoleRecord } from '../../pages/super-admin/RolesPermissions'
+import type { RoleRecord } from '../../types/roles'
 
 interface RoleDetailsProps {
   role: RoleRecord

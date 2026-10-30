@@ -10,18 +10,22 @@ export default function OCROverviewPage() {
       <div className="space-y-6">
         <OCRDashboard
           onAction={(action) => {
-            if (action === 'upload' || action === 'scan') navigate('/ocr-center/upload')
-            else if (action === 'batch' || action === 'search' || action === 'history') {
+            if (action === 'upload' || action === 'scan') {
+              navigate('/ocr-center/upload')
+            } else if (
+              action === 'batch' ||
+              action === 'search' ||
+              action === 'history'
+            ) {
               const routes: Record<string, string> = {
                 batch: '/ocr-center/queue',
                 search: '/ocr-center/search',
                 history: '/ocr-center/history',
               }
+
               navigate(routes[action])
             }
           }}
-          hasDocuments
-          documentsCount={5}
         />
       </div>
     </AdminLayout>

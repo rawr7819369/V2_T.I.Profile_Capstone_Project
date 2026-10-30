@@ -1,7 +1,7 @@
 import { FileBadge, Hash, ShieldCheck, Sparkles } from 'lucide-react'
 import SettingsCard from '../../components/organization/SettingsCard'
 import SectionCard from '../../components/organization/SectionCard'
-import type { DocumentNumberingData } from '../../pages/super-admin/Organization'
+import type { DocumentNumberingData } from '../../types/organization'
 
 interface DocumentNumberingProps {
   data: DocumentNumberingData

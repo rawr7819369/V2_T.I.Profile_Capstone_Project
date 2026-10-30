@@ -1,73 +1,176 @@
 import { useState, useEffect } from 'react'
 import AdminLayout from '../../../layouts/AdminLayout'
 import OCRHistory from '../../../modules/ocr/OCRHistory'
-import { collection, query, where, onSnapshot } from 'firebase/firestore'
-import { db } from '../../../firebase/config'
+import { supabase } from '../../../supabase/config'
 import { useAuthContext } from '../../../context/AuthContext'
-import type { InstitutionDocument } from '../../../firebase/documents'
 import { downloadFileWithFallback } from '../../../utils/download'
+
+interface OCRHistoryItem {
+  id: string
+  queueItemId: string
+  document: string
+  user: string
+  date: string
+  accuracy: string
+  status: 'Completed' | 'Needs Review'
+  fileUrl?: string
+}
 
 export default function OCRHistoryPage() {
   const { userProfile } = useAuthContext()
-  const [historyItems, setHistoryItems] = useState<Array<{
-    id: string
-    queueItemId: string
-    document: string
-    user: string
-    date: string
-    accuracy: string
-    status: 'Completed' | 'Needs Review'
-    fileUrl?: string
-  }>>([])
+
+  const [historyItems, setHistoryItems] = useState<
+    OCRHistoryItem[]
+  >([])
+
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    if (!userProfile) return
+    if (!userProfile) {
+      setHistoryItems([])
+      setLoading(false)
+      return
+    }
 
-    const deptId = (userProfile.department || 'general').toLowerCase().trim()
-    
-    const q = query(
-      collection(db, 'documents'),
-      where('departmentId', '==', deptId)
+    const deptId = (
+      userProfile.department || 'general'
     )
+      .toLowerCase()
+      .trim()
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const documents = snapshot.docs.map(doc => doc.data() as InstitutionDocument)
-      
-      const history = documents
-        .filter((doc) => doc.ocrProcessed)
-        .map((doc) => {
-          const uploadedAt = doc.uploadedAt?.toDate() || new Date()
+    const loadHistory = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('documents')
+          .select(
+            `
+              id,
+              file_name,
+              file_url,
+              uploaded_by,
+              uploaded_at,
+              ocr_processed,
+              ocr_confidence,
+              status,
+              metadata
+            `
+          )
+          .eq('department_id', deptId)
+          .eq('ocr_processed', true)
+          .order('uploaded_at', {
+            ascending: false,
+          })
+
+        if (error) {
+          throw error
+        }
+
+        const history: OCRHistoryItem[] = (
+          data || []
+        ).map(row => {
+          const metadata =
+            (row.metadata as Record<string, unknown> | null) ||
+            {}
+
+          const uploadedAt = row.uploaded_at
+            ? new Date(String(row.uploaded_at))
+            : new Date()
+
+          const title =
+            typeof metadata.title === 'string'
+              ? metadata.title
+              : ''
+
+          const fileName =
+            String(row.file_name || 'Untitled Document')
+
+          const ocrConfidence =
+            row.ocr_confidence !== null &&
+            row.ocr_confidence !== undefined
+              ? Number(row.ocr_confidence)
+              : null
+
+          const status =
+            row.status === 'Verified'
+              ? 'Completed'
+              : 'Needs Review'
+
           return {
-            id: doc.id,
-            queueItemId: doc.id,
-            document: doc.metadata.title || doc.fileName,
-            user: doc.uploadedBy,
-            date: uploadedAt.toLocaleDateString('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' }),
-            accuracy: doc.ocrConfidence ? `${doc.ocrConfidence.toFixed(1)}%` : 'N/A',
-            status: (doc.tracking.status === 'approved' ? 'Completed' : 'Needs Review') as 'Completed' | 'Needs Review',
-            fileUrl: doc.fileUrl,
+            id: String(row.id),
+            queueItemId: String(row.id),
+            document: title || fileName,
+            user: String(row.uploaded_by || ''),
+            date: uploadedAt.toLocaleDateString(
+              'en-US',
+              {
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+              }
+            ),
+            accuracy:
+              ocrConfidence !== null &&
+              Number.isFinite(ocrConfidence)
+                ? `${ocrConfidence.toFixed(1)}%`
+                : 'N/A',
+            status,
+            fileUrl: row.file_url
+              ? String(row.file_url)
+              : undefined,
           }
         })
 
-      setHistoryItems(history)
-      setLoading(false)
-    }, (error) => {
-      console.error('Error loading OCR history:', error)
-      setLoading(false)
-    })
+        setHistoryItems(history)
+      } catch (error) {
+        console.error(
+          'Error loading OCR history:',
+          error
+        )
+        setHistoryItems([])
+      } finally {
+        setLoading(false)
+      }
+    }
 
-    return () => unsubscribe()
+    void loadHistory()
+
+    const channel = supabase
+      .channel(`ocr-history-${userProfile.uid}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'documents',
+          filter: `department_id=eq.${deptId}`,
+        },
+        () => {
+          void loadHistory()
+        }
+      )
+      .subscribe()
+
+    return () => {
+      void supabase.removeChannel(channel)
+    }
   }, [userProfile])
 
   const handleDownload = async (id: string) => {
-    const item = historyItems.find(item => item.id === id)
-    if (item?.fileUrl) {
-      try {
-        await downloadFileWithFallback(item.fileUrl, item.document)
-      } catch (error) {
-        console.error('Download error:', error)
-      }
+    const item = historyItems.find(
+      historyItem => historyItem.id === id
+    )
+
+    if (!item?.fileUrl) {
+      return
+    }
+
+    try {
+      await downloadFileWithFallback(
+        item.fileUrl,
+        item.document
+      )
+    } catch (error) {
+      console.error('Download error:', error)
     }
   }
 
@@ -76,7 +179,11 @@ export default function OCRHistoryPage() {
       <OCRHistory
         historyItems={historyItems}
         onPreviewItem={() => undefined}
-        onDeleteItem={(id) => setHistoryItems((prev) => prev.filter((item) => item.id !== id))}
+        onDeleteItem={id =>
+          setHistoryItems(prev =>
+            prev.filter(item => item.id !== id)
+          )
+        }
         onDownloadItem={handleDownload}
         loading={loading}
       />

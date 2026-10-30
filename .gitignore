@@ -7,15 +7,20 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
+# Dependencies
+node_modules/
+
+# Production build
+dist/
+dist-ssr/
+
+# Local files
 *.local
 
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
 *.suo
 *.ntvs*
@@ -23,5 +28,29 @@ dist-ssr
 *.sln
 *.sw?
 
+# Environment variables
 .env
+.env.*
+!.env.example
 
+# Firebase service account credentials
+**/firebase-service-account*.json
+**/*service-account*.json
+**/*service_account*.json
+firebase-admin-sdk.json
+
+# Firebase exported data
+firebase-export/
+
+# Temporary files
+.tmp-test/
+
+# Backup files
+*.backup
+
+# Local secrets and credentials
+*.pem
+*.key
+
+# Supabase local temporary files
+supabase/.temp/

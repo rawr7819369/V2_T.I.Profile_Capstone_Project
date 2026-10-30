@@ -1,15 +1,20 @@
+
 import * as pdfjsLib from 'pdfjs-dist'
 import type { OCRResult, OCRProgress } from './tesseract'
 import { recognizeImage } from './tesseract'
 
-// Set up PDF.js worker with jsdelivr CDN
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`
+// PDF.js worker
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`
 
 export interface PDFPageResult {
   pageNumber: number
   text: string
   confidence: number
-  words: Array<{ text: string; confidence: number }>
+  words: Array<{
+    text: string
+    confidence: number
+  }>
 }
 
 export interface PDFProcessingResult {
@@ -30,259 +35,528 @@ export interface PDFProcessingResult {
 }
 
 /**
- * Convert PDF page to canvas image for OCR processing
+ * Normalize OCR confidence to a valid percentage.
+ */
+function normalizeConfidence(value: unknown): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value)
+  ) {
+    return 0
+  }
+
+  return Math.max(0, Math.min(100, value))
+}
+
+/**
+ * Report progress between 0 and 1.
+ */
+function notifyProgress(
+  callback: ((progress: OCRProgress) => void) | undefined,
+  status: string,
+  progress: number,
+): void {
+  callback?.({
+    status,
+    progress: Math.max(0, Math.min(1, progress)),
+  })
+}
+
+/**
+ * Render a PDF page into an image.
+ *
+ * This is required so Tesseract analyzes the
+ * actual visible page rather than relying on
+ * embedded/selectable PDF text.
  */
 async function convertPageToImage(
-  pdf: pdfjsLib.PDFDocumentProxy,
-  pageNumber: number,
-  scale: number = 2.0
+  page: pdfjsLib.PDFPageProxy,
+  scale = 2.5,
 ): Promise<HTMLCanvasElement> {
-  const page = await pdf.getPage(pageNumber)
-  
-  const viewport = page.getViewport({ scale })
+  const viewport = page.getViewport({
+    scale,
+  })
+
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('2d')
-  
+
   if (!context) {
-    throw new Error('Could not get canvas context')
+    throw new Error(
+      'Unable to initialize PDF canvas.',
+    )
   }
-  
-  canvas.height = viewport.height
-  canvas.width = viewport.width
-  
+
+  canvas.width = Math.ceil(viewport.width)
+  canvas.height = Math.ceil(viewport.height)
+
   await page.render({
     canvasContext: context,
-    viewport: viewport,
-    canvas: canvas
+    viewport,
+    canvas,
   }).promise
-  
+
   return canvas
 }
 
 /**
- * Extract metadata from PDF document
+ * Convert a rendered page into a PNG file
+ * that Tesseract.js can process.
  */
-async function extractPDFMetadata(pdf: pdfjsLib.PDFDocumentProxy): Promise<PDFProcessingResult['metadata']> {
+async function canvasToImageFile(
+  canvas: HTMLCanvasElement,
+  pageNumber: number,
+): Promise<File> {
+  const blob = await new Promise<Blob>(
+    (resolve, reject) => {
+      canvas.toBlob(
+        value => {
+          if (value) {
+            resolve(value)
+          } else {
+            reject(
+              new Error(
+                `Failed to create image for PDF page ${pageNumber}.`,
+              ),
+            )
+          }
+        },
+        'image/png',
+      )
+    },
+  )
+
+  return new File(
+    [blob],
+    `pdf-page-${pageNumber}.png`,
+    {
+      type: 'image/png',
+    },
+  )
+}
+
+/**
+ * Extract available PDF document metadata.
+ */
+async function extractPDFMetadata(
+  pdf: pdfjsLib.PDFDocumentProxy,
+): Promise<PDFProcessingResult['metadata']> {
   try {
-    const metadata = await pdf.getMetadata()
-    const info = metadata.info as any
-    
+    const result = await pdf.getMetadata()
+
+    const info = result.info as Record<
+      string,
+      unknown
+    >
+
+    const getString = (
+      value: unknown,
+    ): string | undefined => {
+      return typeof value === 'string'
+        ? value
+        : undefined
+    }
+
     return {
-      author: info?.Author,
-      title: info?.Title,
-      subject: info?.Subject,
-      keywords: info?.Keywords,
-      creator: info?.Creator,
-      producer: info?.Producer,
-      creationDate: info?.CreationDate,
-      modificationDate: info?.ModDate,
+      author: getString(info?.Author),
+      title: getString(info?.Title),
+      subject: getString(info?.Subject),
+      keywords: getString(info?.Keywords),
+      creator: getString(info?.Creator),
+      producer: getString(info?.Producer),
+      creationDate: getString(info?.CreationDate),
+      modificationDate: getString(info?.ModDate),
     }
   } catch (error) {
-    console.error('Error extracting PDF metadata:', error)
+    console.warn(
+      'PDF metadata extraction failed:',
+      error,
+    )
+
     return {}
   }
 }
 
 /**
- * Process a single PDF page with OCR
+ * Process one PDF page with actual Tesseract OCR.
+ *
+ * IMPORTANT:
+ * - No embedded-text shortcut.
+ * - No artificial 100% confidence.
+ * - Every page is rendered and scanned.
  */
 async function processPDFPage(
   pdf: pdfjsLib.PDFDocumentProxy,
   pageNumber: number,
-  onProgress?: (progress: OCRProgress) => void
+  onProgress?: (progress: OCRProgress) => void,
 ): Promise<PDFPageResult> {
-  const canvas = await convertPageToImage(pdf, pageNumber)
-  
-  // Convert canvas to blob
-  const blob = await new Promise<Blob>((resolve) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob)
-      else resolve(new Blob())
-    }, 'image/png')
-  })
-  
-  // Create File object from blob
-  const file = new File([blob], `page-${pageNumber}.png`, { type: 'image/png' })
-  
-  // Run OCR on the page
-  const result = await recognizeImage(file, onProgress)
-  
+  const page = await pdf.getPage(pageNumber)
+
+  notifyProgress(
+    onProgress,
+    'Rendering PDF page...',
+    0.02,
+  )
+
+  const canvas = await convertPageToImage(
+    page,
+    2.5,
+  )
+
+  notifyProgress(
+    onProgress,
+    'Preparing page image...',
+    0.05,
+  )
+
+  const imageFile = await canvasToImageFile(
+    canvas,
+    pageNumber,
+  )
+
+  console.log(
+    `Starting Tesseract OCR on page ${pageNumber}`,
+  )
+
+  const result = await recognizeImage(
+    imageFile,
+    progress => {
+      notifyProgress(
+        onProgress,
+        progress.status,
+        progress.progress,
+      )
+    },
+  )
+
+  const confidence = normalizeConfidence(
+    result.confidence,
+  )
+
+  console.log(
+    `Completed OCR on page ${pageNumber}`,
+    {
+      confidence,
+      textLength: result.text.length,
+      wordCount: result.words.length,
+    },
+  )
+
   return {
     pageNumber,
     text: result.text,
-    confidence: result.confidence,
+    confidence,
     words: result.words,
   }
 }
 
 /**
- * Process entire PDF with OCR
+ * Process the entire PDF using Tesseract OCR.
+ *
+ * All pages are processed sequentially to avoid
+ * excessive browser memory usage.
  */
 export async function processPDFWithOCR(
   file: File,
-  onProgress?: (progress: OCRProgress) => void
+  onProgress?: (progress: OCRProgress) => void,
 ): Promise<PDFProcessingResult> {
-  console.log('Starting PDF OCR processing for:', file.name)
-  
-  if (onProgress) {
-    onProgress({ status: 'Loading PDF...', progress: 0.05 })
-  }
-  
-  // Load PDF document
+  console.log(
+    'Starting full PDF OCR processing:',
+    file.name,
+  )
+
+  notifyProgress(
+    onProgress,
+    'Loading PDF...',
+    0.02,
+  )
+
   const arrayBuffer = await file.arrayBuffer()
-  const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer })
+
+  const loadingTask = pdfjsLib.getDocument({
+    data: arrayBuffer,
+  })
+
   const pdf = await loadingTask.promise
-  
-  const totalPages = pdf.numPages
-  console.log('PDF loaded with', totalPages, 'pages')
-  
-  if (onProgress) {
-    onProgress({ status: `Extracting metadata...`, progress: 0.1 })
-  }
-  
-  // Extract PDF metadata
-  const metadata = await extractPDFMetadata(pdf)
-  console.log('PDF metadata:', metadata)
-  
-  // Process each page
-  const pages: PDFPageResult[] = []
-  let fullText = ''
-  let totalConfidence = 0
-  
-  for (let i = 1; i <= totalPages; i++) {
-    const pageProgress = 0.1 + ((i - 1) / totalPages) * 0.8
-    
-    if (onProgress) {
-      onProgress({ 
-        status: `Processing page ${i} of ${totalPages}...`, 
-        progress: pageProgress 
-      })
+
+  try {
+    const totalPages = pdf.numPages
+
+    if (totalPages === 0) {
+      throw new Error(
+        'The PDF does not contain any pages.',
+      )
     }
-    
-    const pageResult = await processPDFPage(pdf, i, (pageProgress) => {
-      if (onProgress) {
-        onProgress({
-          status: `OCR on page ${i} of ${totalPages}...`,
-          progress: pageProgress.progress + ((i - 1) / totalPages) * 0.8
-        })
-      }
-    })
-    
-    pages.push(pageResult)
-    fullText += pageResult.text + '\n\n'
-    totalConfidence += pageResult.confidence
-  }
-  
-  const overallConfidence = totalPages > 0 ? totalConfidence / totalPages : 0
-  
-  if (onProgress) {
-    onProgress({ status: 'Complete', progress: 1 })
-  }
-  
-  console.log('PDF OCR processing complete. Overall confidence:', overallConfidence)
-  
-  return {
-    fullText,
-    pages,
-    totalPages,
-    overallConfidence,
-    metadata,
+
+    notifyProgress(
+      onProgress,
+      'Reading PDF metadata...',
+      0.05,
+    )
+
+    const metadata = await extractPDFMetadata(pdf)
+
+    const pages: PDFPageResult[] = []
+
+    for (
+      let pageNumber = 1;
+      pageNumber <= totalPages;
+      pageNumber++
+    ) {
+      const completedPages = pageNumber - 1
+
+      notifyProgress(
+        onProgress,
+        `Processing page ${pageNumber} of ${totalPages}...`,
+        0.05 + (completedPages / totalPages) * 0.9,
+      )
+
+      const pageResult = await processPDFPage(
+        pdf,
+        pageNumber,
+        progress => {
+          const overallProgress =
+            0.05 +
+            ((completedPages + progress.progress) /
+              totalPages) *
+              0.9
+
+          notifyProgress(
+            onProgress,
+            `Page ${pageNumber}/${totalPages}: ${progress.status}`,
+            overallProgress,
+          )
+        },
+      )
+
+      pages.push(pageResult)
+
+      console.log(
+        `========== PDF PAGE ${pageNumber} OCR TEXT ==========`,
+      )
+
+      console.log(pageResult.text)
+
+      console.log(
+        `========== END PDF PAGE ${pageNumber} ==========`,
+      )
+    }
+
+    const fullText = pages
+      .map(page => page.text.trim())
+      .filter(Boolean)
+      .join('\n\n')
+
+    // Average actual Tesseract page confidence.
+    // No hardcoded 100% or NaN values.
+    const overallConfidence =
+      pages.reduce(
+        (total, page) =>
+          total + page.confidence,
+        0,
+      ) / pages.length
+
+    const normalizedOverallConfidence =
+      normalizeConfidence(overallConfidence)
+
+    notifyProgress(
+      onProgress,
+      'Complete',
+      1,
+    )
+
+    console.log(
+      'Full PDF OCR completed:',
+      {
+        pages: totalPages,
+        overallConfidence:
+          normalizedOverallConfidence,
+        textLength: fullText.length,
+      },
+    )
+
+    return {
+      fullText,
+      pages,
+      totalPages,
+      overallConfidence:
+        normalizedOverallConfidence,
+      metadata,
+    }
+  } finally {
+    await loadingTask.destroy()
   }
 }
 
 /**
- * Convert PDF processing result to OCRResult format for compatibility
+ * Convert PDF OCR results into the standard
+ * OCRResult used by the rest of the system.
  */
-export function pdfResultToOCRResult(pdfResult: PDFProcessingResult): OCRResult {
+export function pdfResultToOCRResult(
+  pdfResult: PDFProcessingResult,
+): OCRResult {
   return {
     text: pdfResult.fullText,
-    confidence: pdfResult.overallConfidence,
-    words: pdfResult.pages.flatMap(page => page.words),
+    confidence: normalizeConfidence(
+      pdfResult.overallConfidence,
+    ),
+    words: pdfResult.pages.flatMap(
+      page => page.words,
+    ),
   }
 }
 
 /**
- * Extract author information from text content
+ * Extract author information from text.
+ *
+ * PDF metadata is used when available.
  */
-export function extractAuthorFromText(text: string, pdfMetadata?: PDFProcessingResult['metadata']): string | null {
-  // First check PDF metadata
-  if (pdfMetadata?.author) {
-    return pdfMetadata.author
+export function extractAuthorFromText(
+  text: string,
+  pdfMetadata?: PDFProcessingResult['metadata'],
+): string | null {
+  if (pdfMetadata?.author?.trim()) {
+    return pdfMetadata.author.trim()
   }
-  
-  // Try to extract from text using common patterns
-  const authorPatterns = [
-    /(?:author|by|written by|created by)\s*[:\s]+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)/gi,
-    /^(.+)\n.+$/gm, // First line might be author
-  ]
-  
-  for (const pattern of authorPatterns) {
-    const match = text.match(pattern)
-    if (match && match[1]) {
+
+  const lines = text
+    .replace(/\r/g, '')
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+
+  for (const line of lines) {
+    const match = line.match(
+      /^FROM\s*[:\-]\s*(.+)$/i,
+    )
+
+    if (match?.[1]) {
       return match[1].trim()
     }
   }
-  
+
   return null
 }
 
 /**
- * Extract publication date from text content
+ * Extract a publication date from text.
+ *
+ * Prefer dates actually appearing in the
+ * document over PDF creation metadata.
  */
-export function extractPublicationDate(text: string, pdfMetadata?: PDFProcessingResult['metadata']): string | null {
-  // First check PDF metadata
-  if (pdfMetadata?.creationDate) {
-    return pdfMetadata.creationDate
-  }
-  
-  // Try to extract from text using common patterns
+export function extractPublicationDate(
+  text: string,
+  pdfMetadata?: PDFProcessingResult['metadata'],
+): string | null {
   const datePatterns = [
-    /\b(?:published|date|publication date|released)\s*[:\s]+(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4})\b/gi,
-    /\b(\d{4})\b/g, // Look for 4-digit years
-    /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}\b/gi,
+    /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4}\b/i,
+    /\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s+\d{1,2},?\s+\d{4}\b/i,
+    /\b\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\b/,
+    /\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/,
   ]
-  
+
   for (const pattern of datePatterns) {
     const match = text.match(pattern)
-    if (match && match[1]) {
-      return match[1].trim()
+
+    if (match?.[0]) {
+      return match[0].trim()
     }
   }
-  
-  return null
+
+  return pdfMetadata?.creationDate || null
 }
 
 /**
- * Extract document title from text content
+ * Extract document title.
  */
-export function extractTitleFromText(text: string, pdfMetadata?: PDFProcessingResult['metadata']): string | null {
-  // First check PDF metadata
-  if (pdfMetadata?.title) {
-    return pdfMetadata.title
+export function extractTitleFromText(
+  text: string,
+  pdfMetadata?: PDFProcessingResult['metadata'],
+): string | null {
+  const lines = text
+    .replace(/\r/g, '')
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+
+  const subjectIndex = lines.findIndex(
+    line => /^SUBJECT\s*[:\-]/i.test(line),
+  )
+
+  if (subjectIndex >= 0) {
+    const subjectParts: string[] = []
+
+    const firstLine = lines[subjectIndex]
+      .replace(/^SUBJECT\s*[:\-]\s*/i, '')
+      .trim()
+
+    if (firstLine) {
+      subjectParts.push(firstLine)
+    }
+
+    // Include uppercase subject continuation lines.
+    for (
+      let i = subjectIndex + 1;
+      i < Math.min(lines.length, subjectIndex + 6);
+      i++
+    ) {
+      const line = lines[i]
+
+      if (
+        /^(?:TO|FROM|DATE|SUBJECT)\s*[:\-]/i.test(line) ||
+        /^(?:Dear|Please|We|This|The)\b/i.test(line) ||
+        /^(?:Prepared|Noted|Approved)\s+by\b/i.test(line)
+      ) {
+        break
+      }
+
+      if (line !== line.toUpperCase()) {
+        break
+      }
+
+      subjectParts.push(line)
+    }
+
+    if (subjectParts.length) {
+      return subjectParts.join(' ')
+    }
   }
-  
-  // Try to extract from text - first significant line
-  const lines = text.split('\n').filter(line => line.trim().length > 10)
-  if (lines.length > 0) {
-    return lines[0].trim()
+
+  if (pdfMetadata?.title?.trim()) {
+    return pdfMetadata.title.trim()
   }
-  
-  return null
+
+  return (
+    lines.find(line => line.length > 10) ||
+    null
+  )
 }
 
 /**
- * Generate document summary from content
+ * Generate a brief summary from recognized text.
  */
-export function generateDocumentSummary(text: string): string {
-  const sentences = text.split(/[.!?]+/).filter(s => s.trim().length > 20)
-  
-  if (sentences.length === 0) {
+export function generateDocumentSummary(
+  text: string,
+): string {
+  const sentences = text
+    .split(/[.!?]+/)
+    .map(sentence => sentence.trim())
+    .filter(sentence => sentence.length > 20)
+
+  if (!sentences.length) {
     return 'No content available for summary.'
   }
-  
-  // Take first few sentences as summary
-  const summaryLength = Math.min(3, sentences.length)
-  const summary = sentences.slice(0, summaryLength).join('. ').trim()
-  
-  return summary + (sentences.length > summaryLength ? '...' : '')
+
+  const summaryLength = Math.min(
+    3,
+    sentences.length,
+  )
+
+  const summary = sentences
+    .slice(0, summaryLength)
+    .join('. ')
+
+  return (
+    summary +
+    (sentences.length > summaryLength ? '...' : '')
+  )
 }

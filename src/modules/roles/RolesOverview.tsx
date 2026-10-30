@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import RoleCard from '../../components/roles/RoleCard'
-import type { RoleRecord } from '../../pages/super-admin/RolesPermissions'
+import type { RoleRecord } from '../../types/roles'
 
 interface RolesOverviewProps {
   roles: RoleRecord[]

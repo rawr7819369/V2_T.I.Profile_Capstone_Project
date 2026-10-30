@@ -1,23 +1,29 @@
-import { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
 import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  onSnapshot,
-  query,
-  where,
-  orderBy,
-  serverTimestamp,
-  Timestamp
-} from 'firebase/firestore'
-import { initializeApp, deleteApp } from 'firebase/app'
-import { createUserWithEmailAndPassword, getAuth, sendPasswordResetEmail } from 'firebase/auth'
-import { db } from '../firebase/config'
-import { getAllUsers } from '../firebase/firestore'
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react'
+
+import { supabase } from '../supabase/config'
+
+import {
+  createUser as createSupabaseUser,
+} from '../supabase/profiles'
+
+import type {
+  CreateUserPayload,
+} from '../types/auth'
+
+import {
+  useTheme,
+} from './ThemeContext'
+
+/* =========================================================
+   TYPES
+   ========================================================= */
 
 export interface User {
   id: string
@@ -37,597 +43,2272 @@ export interface User {
 
 export interface DepartmentAssignment {
   id: string
-  departmentName: string
-  departmentCode: string
-  assignedAdmin: string
-  adminEmail: string
-  officeLocation: string
+  requestingDepartment: string
+  targetDepartment: string
+  permission: 'view'
   status: 'Active' | 'Inactive'
+  createdBy: string
+  createdAt: string
+  updatedAt: string
 }
 
-interface AuditLogEntry {
+export interface AuditLogEntry {
   id: string
   action: string
   actor: string
   target: string
+  category:
+    | 'Account Creation'
+    | 'Account Deactivation'
+    | 'Credential Reset'
+    | 'Department Assignment'
+    | 'Department Access'
+    | 'System Settings'
+    | 'Document Submission'
+    | 'Document Approval'
+    | 'Document Rejection'
+    | 'Account Deletion'
+    | 'Account Activation'
+    | 'Role Change'
+    | 'Login Activity'
+    | 'Security'
+  documentId?: string | null
+  documentName?: string | null
   timestamp: string
-  category: 'Account Creation' | 'Account Deactivation' | 'Credential Reset' | 'Department Assignment' | 'System Settings' | 'Document Submission' | 'Document Approval' | 'Document Rejection'
-  documentId?: string
-  documentName?: string
-  submittedBy?: string
-  approvedBy?: string
-  submissionTime?: string
-  approvalTime?: string
 }
 
-interface SystemSettings {
-  fileTypeLimits: {
-    allowedTypes: string
-    maxSize: string
+export interface SystemSettings {
+  ocrSettings: {
+    enabled: boolean
+    automaticOnUpload: boolean
+    requireVerification: boolean
   }
-  departments: string
+
   notifications: {
-    emailAlerts: boolean
-    systemAlerts: boolean
-    auditNotifications: boolean
+    emailNotifications: boolean
+    newDocumentSubmitted: boolean
+    departmentReports: boolean
+    loginActivity: boolean
+    securityAlerts: boolean
   }
-  backupSettings: {
-    autoBackup: boolean
-    backupFrequency: string
-    retentionDays: string
+
+  securitySettings: {
+    sessionTimeoutMinutes: number
+    maximumLoginAttempts: number
+    accountLockoutDurationMinutes: number
+    requireStrongPasswords: boolean
+    requirePasswordChange: boolean
+  }
+
+  auditLogSettings: {
+    auditLogging: boolean
+    retentionDays: number
+    logLoginEvents: boolean
+    logDocumentEvents: boolean
+    logUserManagementEvents: boolean
+    logDepartmentAccessEvents: boolean
+  }
+
+  systemInformation: {
+    applicationName: string
+    version: string
   }
 }
 
 interface SuperAdminContextType {
+  /* =========================
+     GLOBAL THEME
+     ========================= */
+
+  isDark: boolean
+  toggleTheme: () => void
+  setTheme: (dark: boolean) => void
+
+  /* =========================
+     USERS
+     ========================= */
+
   users: User[]
-  addUser: (user: Omit<User, 'id' | 'lastLogin' | 'createdAt' | 'createdBy' | 'updatedAt'>, password: string, creatorId?: string) => Promise<void>
-  updateUser: (id: string, updates: Partial<User>) => Promise<void>
-  deleteUser: (id: string) => Promise<void>
-  resetCredentials: (id: string) => Promise<void>
-  
+
+  addUser: (
+    payload: CreateUserPayload,
+    password?: string
+  ) => Promise<User>
+
+  updateUser: (
+    id: string,
+    updates: Partial<User>
+  ) => Promise<void>
+
+  deleteUser: (
+    id: string
+  ) => Promise<void>
+
+  resetCredentials: (
+    email: string
+  ) => Promise<void>
+
+  /* =========================
+     DEPARTMENT ACCESS
+     ========================= */
+
   departmentAssignments: DepartmentAssignment[]
-  addDepartmentAssignment: (assignment: Omit<DepartmentAssignment, 'id'>) => Promise<void>
-  updateDepartmentAssignment: (id: string, updates: Partial<DepartmentAssignment>) => Promise<void>
-  deleteDepartmentAssignment: (id: string) => Promise<void>
-  
+
+  addDepartmentAssignment: (
+    assignment:
+      | {
+          requestingDepartment: string
+          targetDepartment: string
+          permission?: 'view'
+          status?: 'Active' | 'Inactive'
+        }
+      | string,
+    targetDepartment?: string
+  ) => Promise<void>
+
+  updateDepartmentAssignment: (
+    id: string,
+    updates: Partial<DepartmentAssignment>
+  ) => Promise<void>
+
+  deleteDepartmentAssignment: (
+    id: string
+  ) => Promise<void>
+
+  /* =========================
+     AUDIT LOG
+     ========================= */
+
   auditLogs: AuditLogEntry[]
-  addAuditLog: (entry: Omit<AuditLogEntry, 'id' | 'timestamp'>) => Promise<void>
-  logDocumentSubmission: (documentId: string, documentName: string, submittedBy: string, submittedByName: string) => Promise<void>
-  logDocumentApproval: (documentId: string, documentName: string, submittedBy: string, approvedBy: string, approvedByName: string) => Promise<void>
-  logDocumentRejection: (documentId: string, documentName: string, submittedBy: string, rejectedBy: string, rejectedByName: string) => Promise<void>
-  
+
+  addAuditLog: (
+    entry: Omit<
+      AuditLogEntry,
+      'id' | 'timestamp'
+    >
+  ) => Promise<void>
+
+  logDocumentSubmission: (
+    documentId: string,
+    documentName: string,
+    actor: string,
+    target?: string
+  ) => Promise<void>
+
+  logDocumentApproval: (
+    documentId: string,
+    documentName: string,
+    actor: string,
+    target?: string
+  ) => Promise<void>
+
+  logDocumentRejection: (
+    documentId: string,
+    documentName: string,
+    actor: string,
+    target?: string
+  ) => Promise<void>
+
+  /* =========================
+     SYSTEM SETTINGS
+     ========================= */
+
   systemSettings: SystemSettings
-  updateSystemSettings: (settings: Partial<SystemSettings>) => Promise<void>
-  
+
+  updateSystemSettings: (
+    updates: Partial<SystemSettings>
+  ) => Promise<void>
+
+  /* =========================
+     DATA
+     ========================= */
+
   refreshData: () => Promise<void>
+
   loading: boolean
 }
 
-const SuperAdminContext = createContext<SuperAdminContextType | undefined>(undefined)
+/* =========================================================
+   CONTEXT
+   ========================================================= */
 
-const DEPARTMENT_ASSIGNMENTS_COLLECTION = 'department_assignments'
-const AUDIT_LOGS_COLLECTION = 'audit_logs'
-const SYSTEM_SETTINGS_COLLECTION = 'system_settings'
-const SYSTEM_SETTINGS_DOC_ID = 'default'
+const SuperAdminContext =
+  createContext<
+    SuperAdminContextType | undefined
+  >(undefined)
 
-// Convert Firestore user to our User interface
-function convertFirestoreUser(firestoreUser: any): User {
-  let status: 'Active' | 'Inactive' | 'Deactivated' = 'Active'
-  if (firestoreUser.status === 'deactivated') {
-    status = 'Deactivated'
-  } else if (firestoreUser.status === 'inactive') {
-    status = 'Inactive'
+/* =========================================================
+   DEFAULT SYSTEM SETTINGS
+   ========================================================= */
+
+const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
+  ocrSettings: {
+    enabled: true,
+    automaticOnUpload: true,
+    requireVerification: true,
+  },
+
+  notifications: {
+    emailNotifications: true,
+    newDocumentSubmitted: true,
+    departmentReports: true,
+    loginActivity: true,
+    securityAlerts: true,
+  },
+
+  securitySettings: {
+    sessionTimeoutMinutes: 30,
+    maximumLoginAttempts: 3,
+    accountLockoutDurationMinutes: 15,
+    requireStrongPasswords: true,
+    requirePasswordChange: false,
+  },
+
+  auditLogSettings: {
+    auditLogging: true,
+    retentionDays: 365,
+    logLoginEvents: true,
+    logDocumentEvents: true,
+    logUserManagementEvents: true,
+    logDepartmentAccessEvents: true,
+  },
+
+  systemInformation: {
+    applicationName: 'T.I.Pro-File',
+    version: '1.0.0',
+  },
+}
+
+/* =========================================================
+   SUPABASE HELPERS
+   ========================================================= */
+
+type SupabaseRow =
+  Record<string, unknown>
+
+function getStringValue(
+  row: SupabaseRow,
+  key: string,
+  fallback = ''
+): string {
+  const value = row[key]
+
+  return typeof value === 'string'
+    ? value
+    : fallback
+}
+
+function getOptionalStringValue(
+  row: SupabaseRow,
+  key: string
+): string | undefined {
+  const value = row[key]
+
+  return typeof value === 'string'
+    ? value
+    : undefined
+}
+
+/* =========================================================
+   USER CONVERTER
+   ========================================================= */
+
+function convertProfileToUser(
+  row: SupabaseRow
+): User {
+  const role =
+    getStringValue(
+      row,
+      'role'
+    ).toLowerCase()
+
+  const status =
+    getStringValue(
+      row,
+      'status'
+    ).toLowerCase()
+
+  let userStatus:
+    User['status']
+
+  if (
+    status ===
+    'deactivated'
+  ) {
+    userStatus =
+      'Deactivated'
+  } else if (
+    status === 'suspended' ||
+    status === 'locked' ||
+    status === 'pending'
+  ) {
+    userStatus =
+      'Inactive'
   } else {
-    status = 'Active'
+    userStatus =
+      'Active'
   }
 
   return {
-    id: firestoreUser.uid,
-    name: firestoreUser.fullName || '',
-    email: firestoreUser.email || '',
-    role: firestoreUser.role === 'admin' ? 'Department Admin' : 'Staff',
-    department: firestoreUser.department || '',
-    status,
-    lastLogin: firestoreUser.lastLoginAt ? 
-      (firestoreUser.lastLoginAt instanceof Timestamp ? firestoreUser.lastLoginAt.toDate().toISOString() : firestoreUser.lastLoginAt) 
-      : new Date().toISOString(),
-    employeeId: firestoreUser.employeeId || '',
-    phone: firestoreUser.phone || '',
-    position: firestoreUser.position || '',
-    createdAt: firestoreUser.createdAt ? 
-      (firestoreUser.createdAt instanceof Timestamp ? firestoreUser.createdAt.toDate().toISOString() : firestoreUser.createdAt) 
-      : undefined,
-    createdBy: firestoreUser.createdBy || '',
-    updatedAt: firestoreUser.updatedAt ? 
-      (firestoreUser.updatedAt instanceof Timestamp ? firestoreUser.updatedAt.toDate().toISOString() : firestoreUser.updatedAt) 
-      : undefined
+    id: getStringValue(
+      row,
+      'id'
+    ),
+
+    name:
+      getStringValue(
+        row,
+        'full_name'
+      ) ||
+      getStringValue(
+        row,
+        'name'
+      ) ||
+      getStringValue(
+        row,
+        'email'
+      ),
+
+    email: getStringValue(
+      row,
+      'email'
+    ),
+
+    role:
+      role === 'admin'
+        ? 'Department Admin'
+        : 'Staff',
+
+    department:
+      getStringValue(
+        row,
+        'department'
+      ),
+
+    status: userStatus,
+
+    lastLogin:
+      getStringValue(
+        row,
+        'last_login_at'
+      ) ||
+      getStringValue(
+        row,
+        'last_sign_in_at'
+      ),
+
+    employeeId:
+      getOptionalStringValue(
+        row,
+        'employee_id'
+      ),
+
+    phone:
+      getOptionalStringValue(
+        row,
+        'phone'
+      ),
+
+    position:
+      getOptionalStringValue(
+        row,
+        'position'
+      ),
+
+    createdAt:
+      getOptionalStringValue(
+        row,
+        'created_at'
+      ),
+
+    createdBy:
+      getOptionalStringValue(
+        row,
+        'created_by'
+      ),
+
+    updatedAt:
+      getOptionalStringValue(
+        row,
+        'updated_at'
+      ),
   }
 }
 
-// Convert our User to Firestore format
-function convertToFirestoreUser(user: Partial<User>): any {
-  const result: any = {}
-  
-  if (user.name !== undefined) result.fullName = user.name
-  if (user.email !== undefined) result.email = user.email
-  if (user.role !== undefined) result.role = user.role === 'Department Admin' ? 'admin' : 'staff'
-  if (user.department !== undefined) result.department = user.department
-  if (user.status !== undefined) {
-    if (user.status === 'Deactivated') {
-      result.status = 'deactivated'
-    } else if (user.status === 'Inactive') {
-      result.status = 'inactive'
-    } else {
-      result.status = 'active'
-    }
+/* =========================================================
+   DEPARTMENT ASSIGNMENT CONVERTER
+   ========================================================= */
+
+function convertAssignment(
+  row: SupabaseRow
+): DepartmentAssignment {
+  const status =
+    getStringValue(
+      row,
+      'status'
+    ).toLowerCase()
+
+  return {
+    id: getStringValue(
+      row,
+      'id'
+    ),
+
+    requestingDepartment:
+      getStringValue(
+        row,
+        'requesting_department'
+      ),
+
+    targetDepartment:
+      getStringValue(
+        row,
+        'target_department'
+      ),
+
+    permission: 'view',
+
+    status:
+      status === 'inactive'
+        ? 'Inactive'
+        : 'Active',
+
+    createdBy:
+      getStringValue(
+        row,
+        'created_by'
+      ),
+
+    createdAt:
+      getStringValue(
+        row,
+        'created_at'
+      ),
+
+    updatedAt:
+      getStringValue(
+        row,
+        'updated_at'
+      ),
   }
-  if (user.lastLogin !== undefined) result.lastLoginAt = user.lastLogin ? Timestamp.fromDate(new Date(user.lastLogin)) : null
-  if (user.employeeId !== undefined) result.employeeId = user.employeeId
-  if (user.phone !== undefined) result.phone = user.phone
-  if (user.position !== undefined) result.position = user.position
-  if (user.createdAt !== undefined) result.createdAt = user.createdAt ? Timestamp.fromDate(new Date(user.createdAt)) : serverTimestamp()
-  if (user.createdBy !== undefined) result.createdBy = user.createdBy
-  
-  return result
 }
 
-export function SuperAdminProvider({ children }: { children: ReactNode }) {
-  const [users, setUsers] = useState<User[]>([])
-  const [departmentAssignments, setDepartmentAssignments] = useState<DepartmentAssignment[]>([])
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([])
-  const [systemSettings, setSystemSettings] = useState<SystemSettings>({
-    fileTypeLimits: {
-      allowedTypes: 'PDF, DOC, DOCX, XLS, XLSX, JPG, PNG',
-      maxSize: '50MB'
+/* =========================================================
+   AUDIT LOG CONVERTER
+   ========================================================= */
+
+function convertAuditLog(
+  row: SupabaseRow
+): AuditLogEntry {
+  const rawCategory =
+    getStringValue(
+      row,
+      'category'
+    )
+
+  const categories:
+    AuditLogEntry['category'][] =
+    [
+      'Account Creation',
+      'Account Deactivation',
+      'Credential Reset',
+      'Department Assignment',
+      'Department Access',
+      'System Settings',
+      'Document Submission',
+      'Document Approval',
+      'Document Rejection',
+      'Account Deletion',
+      'Account Activation',
+      'Role Change',
+      'Login Activity',
+      'Security',
+    ]
+
+  const category =
+    categories.includes(
+      rawCategory as AuditLogEntry['category']
+    )
+      ? (
+          rawCategory as
+            AuditLogEntry['category']
+        )
+      : 'Account Creation'
+
+  return {
+    id: getStringValue(
+      row,
+      'id'
+    ),
+
+    action: getStringValue(
+      row,
+      'action'
+    ),
+
+    actor:
+      getStringValue(
+        row,
+        'actor'
+      ) ||
+      getStringValue(
+        row,
+        'actor_name'
+      ),
+
+    target:
+      getStringValue(
+        row,
+        'target'
+      ),
+
+    category,
+
+    documentId:
+      getOptionalStringValue(
+        row,
+        'document_id'
+      ) ?? null,
+
+    documentName:
+      getOptionalStringValue(
+        row,
+        'document_name'
+      ) ?? null,
+
+    timestamp:
+      getStringValue(
+        row,
+        'timestamp'
+      ) ||
+      getStringValue(
+        row,
+        'created_at'
+      ),
+  }
+}
+
+/* =========================================================
+   SYSTEM SETTINGS CONVERTER
+   ========================================================= */
+
+function convertSystemSettings(
+  row: SupabaseRow
+): SystemSettings {
+  const ocr =
+    typeof row.ocr_settings ===
+      'object' &&
+    row.ocr_settings !== null
+      ? row.ocr_settings as Record<
+          string,
+          unknown
+        >
+      : {}
+
+  const notifications =
+    typeof row.notifications ===
+      'object' &&
+    row.notifications !== null
+      ? row.notifications as Record<
+          string,
+          unknown
+        >
+      : {}
+
+  const security =
+    typeof row.security_settings ===
+      'object' &&
+    row.security_settings !== null
+      ? row.security_settings as Record<
+          string,
+          unknown
+        >
+      : {}
+
+  const audit =
+    typeof row.audit_log_settings ===
+      'object' &&
+    row.audit_log_settings !== null
+      ? row.audit_log_settings as Record<
+          string,
+          unknown
+        >
+      : {}
+
+  const information =
+    typeof row.system_information ===
+      'object' &&
+    row.system_information !== null
+      ? row.system_information as Record<
+          string,
+          unknown
+        >
+      : {}
+
+  return {
+    ocrSettings: {
+      enabled:
+        typeof ocr.enabled ===
+        'boolean'
+          ? ocr.enabled
+          : DEFAULT_SYSTEM_SETTINGS
+              .ocrSettings
+              .enabled,
+
+      automaticOnUpload:
+        typeof ocr.automaticOnUpload ===
+        'boolean'
+          ? ocr.automaticOnUpload
+          : DEFAULT_SYSTEM_SETTINGS
+              .ocrSettings
+              .automaticOnUpload,
+
+      requireVerification:
+        typeof ocr.requireVerification ===
+        'boolean'
+          ? ocr.requireVerification
+          : DEFAULT_SYSTEM_SETTINGS
+              .ocrSettings
+              .requireVerification,
     },
-    departments: 'Computer Engineering, Office of the Registrar, Research & Innovation Center, Student Affairs Office',
+
     notifications: {
-      emailAlerts: true,
-      systemAlerts: true,
-      auditNotifications: true
+      emailNotifications:
+        typeof notifications.emailNotifications ===
+        'boolean'
+          ? notifications.emailNotifications
+          : DEFAULT_SYSTEM_SETTINGS
+              .notifications
+              .emailNotifications,
+
+      newDocumentSubmitted:
+        typeof notifications.newDocumentSubmitted ===
+        'boolean'
+          ? notifications.newDocumentSubmitted
+          : DEFAULT_SYSTEM_SETTINGS
+              .notifications
+              .newDocumentSubmitted,
+
+      departmentReports:
+        typeof notifications.departmentReports ===
+        'boolean'
+          ? notifications.departmentReports
+          : DEFAULT_SYSTEM_SETTINGS
+              .notifications
+              .departmentReports,
+
+      loginActivity:
+        typeof notifications.loginActivity ===
+        'boolean'
+          ? notifications.loginActivity
+          : DEFAULT_SYSTEM_SETTINGS
+              .notifications
+              .loginActivity,
+
+      securityAlerts:
+        typeof notifications.securityAlerts ===
+        'boolean'
+          ? notifications.securityAlerts
+          : DEFAULT_SYSTEM_SETTINGS
+              .notifications
+              .securityAlerts,
     },
-    backupSettings: {
-      autoBackup: true,
-      backupFrequency: 'daily',
-      retentionDays: '30'
-    }
-  })
-  const [loading, setLoading] = useState(true)
 
-  // Real-time listener for users
-  useEffect(() => {
-    setLoading(true)
-    const unsubscribe = onSnapshot(collection(db, 'admins'), (snapshot) => {
-      const adminUsers = snapshot.docs.map(doc => convertFirestoreUser({ uid: doc.id, ...doc.data() }))
-      
-      // Also fetch staff users
-      onSnapshot(collection(db, 'staff'), (staffSnapshot) => {
-        const staffUsers = staffSnapshot.docs.map(doc => convertFirestoreUser({ uid: doc.id, ...doc.data() }))
-        setUsers([...adminUsers, ...staffUsers])
-        setLoading(false)
-      })
-    })
+    securitySettings: {
+      sessionTimeoutMinutes:
+        typeof security.sessionTimeoutMinutes ===
+        'number'
+          ? security.sessionTimeoutMinutes
+          : DEFAULT_SYSTEM_SETTINGS
+              .securitySettings
+              .sessionTimeoutMinutes,
 
-    return () => unsubscribe()
-  }, [])
+      maximumLoginAttempts:
+        typeof security.maximumLoginAttempts ===
+        'number'
+          ? security.maximumLoginAttempts
+          : DEFAULT_SYSTEM_SETTINGS
+              .securitySettings
+              .maximumLoginAttempts,
 
-  // Real-time listener for department assignments
-  useEffect(() => {
-    const unsubscribe = onSnapshot(
-      query(collection(db, DEPARTMENT_ASSIGNMENTS_COLLECTION), orderBy('createdAt', 'desc')),
-      (snapshot) => {
-        const assignments = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        } as DepartmentAssignment))
-        setDepartmentAssignments(assignments)
-      }
+      accountLockoutDurationMinutes:
+        typeof security.accountLockoutDurationMinutes ===
+        'number'
+          ? security.accountLockoutDurationMinutes
+          : DEFAULT_SYSTEM_SETTINGS
+              .securitySettings
+              .accountLockoutDurationMinutes,
+
+      requireStrongPasswords:
+        typeof security.requireStrongPasswords ===
+        'boolean'
+          ? security.requireStrongPasswords
+          : DEFAULT_SYSTEM_SETTINGS
+              .securitySettings
+              .requireStrongPasswords,
+
+      requirePasswordChange:
+        typeof security.requirePasswordChange ===
+        'boolean'
+          ? security.requirePasswordChange
+          : DEFAULT_SYSTEM_SETTINGS
+              .securitySettings
+              .requirePasswordChange,
+    },
+
+    auditLogSettings: {
+      auditLogging:
+        typeof audit.auditLogging ===
+        'boolean'
+          ? audit.auditLogging
+          : DEFAULT_SYSTEM_SETTINGS
+              .auditLogSettings
+              .auditLogging,
+
+      retentionDays:
+        typeof audit.retentionDays ===
+        'number'
+          ? audit.retentionDays
+          : DEFAULT_SYSTEM_SETTINGS
+              .auditLogSettings
+              .retentionDays,
+
+      logLoginEvents:
+        typeof audit.logLoginEvents ===
+        'boolean'
+          ? audit.logLoginEvents
+          : DEFAULT_SYSTEM_SETTINGS
+              .auditLogSettings
+              .logLoginEvents,
+
+      logDocumentEvents:
+        typeof audit.logDocumentEvents ===
+        'boolean'
+          ? audit.logDocumentEvents
+          : DEFAULT_SYSTEM_SETTINGS
+              .auditLogSettings
+              .logDocumentEvents,
+
+      logUserManagementEvents:
+        typeof audit.logUserManagementEvents ===
+        'boolean'
+          ? audit.logUserManagementEvents
+          : DEFAULT_SYSTEM_SETTINGS
+              .auditLogSettings
+              .logUserManagementEvents,
+
+      logDepartmentAccessEvents:
+        typeof audit.logDepartmentAccessEvents ===
+        'boolean'
+          ? audit.logDepartmentAccessEvents
+          : DEFAULT_SYSTEM_SETTINGS
+              .auditLogSettings
+              .logDepartmentAccessEvents,
+    },
+
+    systemInformation: {
+      applicationName:
+        typeof information.applicationName ===
+        'string'
+          ? information.applicationName
+          : DEFAULT_SYSTEM_SETTINGS
+              .systemInformation
+              .applicationName,
+
+      version:
+        typeof information.version ===
+        'string'
+          ? information.version
+          : DEFAULT_SYSTEM_SETTINGS
+              .systemInformation
+              .version,
+    },
+  }
+}
+
+/* =========================================================
+   MANAGE USER EDGE FUNCTION
+   ========================================================= */
+
+async function invokeManageUser(
+  payload: Record<string, unknown>
+) {
+  const {
+    data: sessionData,
+    error: sessionError,
+  } =
+    await supabase.auth.getSession()
+
+  if (
+    sessionError ||
+    !sessionData.session
+  ) {
+    throw new Error(
+      'Your session has expired. Please sign in again.'
     )
-
-    return () => unsubscribe()
-  }, [])
-
-  // Real-time listener for audit logs
-  useEffect(() => {
-    const unsubscribe = onSnapshot(
-      query(collection(db, AUDIT_LOGS_COLLECTION), orderBy('timestamp', 'desc')),
-      (snapshot) => {
-        const logs = snapshot.docs.map(doc => {
-          const data = doc.data()
-          return {
-            id: doc.id,
-            action: data.action,
-            actor: data.actor,
-            target: data.target,
-            timestamp: data.timestamp instanceof Timestamp ? data.timestamp.toDate().toISOString() : data.timestamp,
-            category: data.category
-          } as AuditLogEntry
-        })
-        setAuditLogs(logs)
-      }
-    )
-
-    return () => unsubscribe()
-  }, [])
-
-  // Real-time listener for system settings
-  useEffect(() => {
-    const unsubscribe = onSnapshot(doc(db, SYSTEM_SETTINGS_COLLECTION, SYSTEM_SETTINGS_DOC_ID), (snapshot) => {
-      if (snapshot.exists()) {
-        const data = snapshot.data()
-        setSystemSettings(data as SystemSettings)
-      }
-    })
-
-    return () => unsubscribe()
-  }, [])
-
-  const addUser = async (user: Omit<User, 'id' | 'lastLogin' | 'createdAt' | 'createdBy' | 'updatedAt'>, password: string, creatorId?: string) => {
-    try {
-      // Check if user already exists in Firestore
-      const collectionName = user.role === 'Department Admin' ? 'admins' : 'staff'
-      const existingUserQuery = query(collection(db, collectionName), where('email', '==', user.email))
-      const existingUserSnapshot = await getDocs(existingUserQuery)
-      
-      if (!existingUserSnapshot.empty) {
-        throw new Error('A user with this email already exists in the system.')
-      }
-      
-      // Create a secondary Firebase app instance to avoid affecting the current session
-      const firebaseConfig = {
-        apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-        authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-        projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-        storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-        messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-        appId: import.meta.env.VITE_FIREBASE_APP_ID,
-      }
-      
-      const secondaryApp = initializeApp(firebaseConfig, `secondary-${Date.now()}`)
-      const secondaryAuth = getAuth(secondaryApp)
-      
-      try {
-        // Create user in Firebase Auth using secondary instance
-        const userCredential = await createUserWithEmailAndPassword(secondaryAuth, user.email, password)
-        const uid = userCredential.user.uid
-        
-        // Sign out from the secondary auth instance
-        await secondaryAuth.signOut()
-        
-        // Create user document in Firestore
-        const firestoreUser = convertToFirestoreUser({
-          ...user,
-          createdBy: creatorId || 'Super Admin',
-          createdAt: new Date().toISOString()
-        })
-        
-        await setDoc(doc(db, collectionName, uid), {
-          ...firestoreUser,
-          createdAt: serverTimestamp(),
-          lastLoginAt: null
-        })
-
-        // Add audit log
-        await addAuditLog({
-          action: 'Account Creation',
-          actor: 'Super Admin',
-          target: `${user.name} (${user.role})`,
-          category: 'Account Creation'
-        })
-      } finally {
-        // Always delete the secondary app
-        await deleteApp(secondaryApp)
-      }
-    } catch (error: any) {
-      console.error('Error adding user:', error)
-      
-      // Handle specific Firebase Auth errors
-      if (error.code === 'auth/email-already-in-use') {
-        throw new Error('This email address is already registered. Please use a different email or check if the user already exists.')
-      } else if (error.code === 'auth/invalid-email') {
-        throw new Error('The email address is invalid. Please enter a valid email address.')
-      } else if (error.code === 'auth/weak-password') {
-        throw new Error('The password is too weak. Please use a stronger password.')
-      }
-      
-      throw error
-    }
   }
 
-  const updateUser = async (id: string, updates: Partial<User>) => {
-    try {
-      // Find which collection the user is in
-      const user = users.find(u => u.id === id)
-      if (!user) throw new Error('User not found')
+  const {
+    data,
+    error,
+  } =
+    await supabase.functions.invoke(
+      'manage-user',
+      {
+        body: payload,
+        headers: {
+          Authorization:
+            `Bearer ${sessionData.session.access_token}`,
+        },
+      }
+    )
 
-      const oldCollectionName = user.role === 'Department Admin' ? 'admins' : 'staff'
-      const newRole = updates.role || user.role
-      const newCollectionName = newRole === 'Department Admin' ? 'admins' : 'staff'
-      const firestoreUpdates = convertToFirestoreUser(updates)
-      
-      // Check if status is being changed
-      const statusChanged = updates.status && updates.status !== user.status
-      
-      // If role changed, move user to different collection
-      if (oldCollectionName !== newCollectionName) {
-        // Get current user data
-        const oldDocRef = doc(db, oldCollectionName, id)
-        const oldDoc = await getDoc(oldDocRef)
-        if (!oldDoc.exists()) throw new Error('User document not found')
-        
-        const userData = oldDoc.data()
-        
-        // Create in new collection
-        await setDoc(doc(db, newCollectionName, id), {
-          ...userData,
-          ...firestoreUpdates,
-          updatedAt: serverTimestamp()
-        })
-        
-        // Delete from old collection
-        await deleteDoc(oldDocRef)
-        
-        // Add audit log for role change
-        await addAuditLog({
-          action: 'Role Change',
-          actor: 'Super Admin',
-          target: `${user.name}: ${user.role} → ${newRole}`,
-          category: 'Account Creation'
-        })
-      } else {
-        // Just update in same collection
-        await updateDoc(doc(db, oldCollectionName, id), {
-          ...firestoreUpdates,
-          updatedAt: serverTimestamp()
-        })
-        
-        // Add audit log for status change
-        if (statusChanged) {
-          const action = updates.status === 'Deactivated' ? 'Account Deactivated' : 'Account Activated'
-          const category = updates.status === 'Deactivated' ? 'Account Deactivation' : 'Account Creation'
-          await addAuditLog({
-            action: action,
-            actor: 'Super Admin',
-            target: `${user.name}: ${user.status} → ${updates.status}`,
-            category: category
-          })
+  if (error) {
+    let message =
+      error.message ||
+      'Unable to manage user.'
+
+    try {
+      const context =
+        error.context
+
+      if (
+        context &&
+        typeof context ===
+          'object'
+      ) {
+        const response =
+          context as Response
+
+        const responseText =
+          await response.text()
+
+        if (responseText) {
+          try {
+            const parsed =
+              JSON.parse(
+                responseText
+              )
+
+            if (
+              typeof parsed?.error ===
+              'string'
+            ) {
+              message =
+                parsed.error
+            }
+          } catch {
+            // Keep original error message.
+          }
         }
       }
-    } catch (error) {
-      console.error('Error updating user:', error)
-      throw error
+    } catch {
+      // Keep original message.
     }
+
+    throw new Error(message)
   }
 
-  const deleteUser = async (id: string) => {
-    try {
-      const user = users.find(u => u.id === id)
-      if (!user) throw new Error('User not found')
+  if (
+    !data ||
+    typeof data !==
+      'object' ||
+    data.success !== true
+  ) {
+    const message =
+      data &&
+      typeof data ===
+        'object' &&
+      typeof data.error ===
+        'string'
+        ? data.error
+        : 'Unable to manage user.'
 
-      const collectionName = user.role === 'Department Admin' ? 'admins' : 'staff'
-      
-      // Delete Firestore document
-      await deleteDoc(doc(db, collectionName, id))
+    throw new Error(message)
+  }
 
-      // Attempt to delete Firebase Auth user
-      // Note: This requires Firebase Admin SDK or Cloud Functions for proper implementation
-      // For client-side, we can only delete the currently authenticated user
-      // This is a placeholder for proper server-side deletion
+  return data
+}
+
+/* =========================================================
+   PROVIDER
+   ========================================================= */
+
+export function SuperAdminProvider({
+  children,
+}: {
+  children: ReactNode
+}) {
+  /* =======================================================
+     GLOBAL THEME
+     ======================================================= */
+
+  /*
+   * IMPORTANT:
+   *
+   * Theme state no longer lives inside SuperAdminContext.
+   *
+   * It now comes from the application-wide ThemeProvider
+   * located in main.tsx.
+   *
+   * This guarantees that Super Admin, Department Admin,
+   * Staff, Department Assignment, System Settings, and
+   * every other module use the same theme state.
+   */
+  const {
+    isDark,
+    toggleTheme,
+    setTheme,
+  } = useTheme()
+
+  /* =======================================================
+     DATA STATE
+     ======================================================= */
+
+  const [users, setUsers] =
+    useState<User[]>([])
+
+  const [
+    departmentAssignments,
+    setDepartmentAssignments,
+  ] =
+    useState<
+      DepartmentAssignment[]
+    >([])
+
+  const [auditLogs, setAuditLogs] =
+    useState<AuditLogEntry[]>([])
+
+  const [
+    systemSettings,
+    setSystemSettings,
+  ] =
+    useState<SystemSettings>(
+      DEFAULT_SYSTEM_SETTINGS
+    )
+
+  const [loading, setLoading] =
+    useState(true)
+
+  /* =======================================================
+     LOAD DATA
+     ======================================================= */
+
+  const loadData =
+    useCallback(async () => {
       try {
-        // In production, this should be handled by a Cloud Function
-        // For now, we'll just log that Firebase Auth deletion needs server-side implementation
-        console.log('Firebase Auth user deletion requires server-side implementation (Cloud Functions or Admin SDK)')
-      } catch (authError) {
-        console.warn('Firebase Auth deletion not available on client-side:', authError)
+        setLoading(true)
+
+        const [
+          profilesResult,
+          assignmentsResult,
+          auditLogsResult,
+          settingsResult,
+        ] =
+          await Promise.all([
+            /*
+             * PROFILES
+             */
+            supabase
+              .from('profiles')
+              .select(
+                [
+                  'id',
+                  'email',
+                  'full_name',
+                  'role',
+                  'department',
+                  'status',
+                  'last_login_at',
+                  'employee_id',
+                  'phone',
+                  'position',
+                  'created_at',
+                  'created_by',
+                  'updated_at',
+                ].join(',')
+              )
+              .in(
+                'role',
+                [
+                  'admin',
+                  'staff',
+                ]
+              )
+              .order(
+                'created_at',
+                {
+                  ascending: false,
+                }
+              ),
+
+            /*
+             * DEPARTMENT ASSIGNMENTS
+             */
+            supabase
+              .from(
+                'department_assignments'
+              )
+              .select('*')
+              .order(
+                'created_at',
+                {
+                  ascending: false,
+                }
+              ),
+
+            /*
+             * AUDIT LOGS
+             */
+            supabase
+              .from('audit_logs')
+              .select('*')
+              .order(
+                'timestamp',
+                {
+                  ascending: false,
+                }
+              ),
+
+            /*
+             * SYSTEM SETTINGS
+             */
+            supabase
+              .from('system_settings')
+              .select('*')
+              .eq(
+                'id',
+                'default'
+              )
+              .maybeSingle(),
+          ])
+
+        /* =================================================
+           INDIVIDUAL QUERY ERRORS
+           ================================================= */
+
+        if (
+          profilesResult.error
+        ) {
+          console.error(
+            '[SuperAdminContext] Profiles query failed:',
+            profilesResult.error
+          )
+
+          throw new Error(
+            `Profiles query failed: ${profilesResult.error.message}`
+          )
+        }
+
+        if (
+          assignmentsResult.error
+        ) {
+          console.error(
+            '[SuperAdminContext] Department assignments query failed:',
+            assignmentsResult.error
+          )
+
+          throw new Error(
+            `Department assignments query failed: ${assignmentsResult.error.message}`
+          )
+        }
+
+        if (
+          auditLogsResult.error
+        ) {
+          console.error(
+            '[SuperAdminContext] Audit logs query failed:',
+            auditLogsResult.error
+          )
+
+          throw new Error(
+            `Audit logs query failed: ${auditLogsResult.error.message}`
+          )
+        }
+
+        if (
+          settingsResult.error
+        ) {
+          console.error(
+            '[SuperAdminContext] System settings query failed:',
+            settingsResult.error
+          )
+
+          throw new Error(
+            `System settings query failed: ${settingsResult.error.message}`
+          )
+        }
+
+        /* =================================================
+           CONVERT DATA
+           ================================================= */
+
+        const profileRows =
+          (profilesResult.data ??
+            []) as unknown as SupabaseRow[]
+
+        const assignmentRows =
+          (assignmentsResult.data ??
+            []) as unknown as SupabaseRow[]
+
+        const auditRows =
+          (auditLogsResult.data ??
+            []) as unknown as SupabaseRow[]
+
+        setUsers(
+          profileRows.map(
+            convertProfileToUser
+          )
+        )
+
+        setDepartmentAssignments(
+          assignmentRows.map(
+            convertAssignment
+          )
+        )
+
+        setAuditLogs(
+          auditRows.map(
+            convertAuditLog
+          )
+        )
+
+        if (
+          settingsResult.data
+        ) {
+          setSystemSettings(
+            convertSystemSettings(
+              settingsResult.data as unknown as SupabaseRow
+            )
+          )
+        } else {
+          setSystemSettings(
+            DEFAULT_SYSTEM_SETTINGS
+          )
+        }
+
+        console.info(
+          '[SuperAdminContext] Data loaded successfully:',
+          {
+            users:
+              profileRows.length,
+            departmentAssignments:
+              assignmentRows.length,
+            auditLogs:
+              auditRows.length,
+            hasSystemSettings:
+              Boolean(
+                settingsResult.data
+              ),
+          }
+        )
+      } catch (error) {
+        console.error(
+          '[SuperAdminContext] Failed to load Super Admin data:',
+          error
+        )
+      } finally {
+        setLoading(false)
       }
+    }, [])
 
-      // Add audit log
-      await addAuditLog({
-        action: 'Account Deletion',
-        actor: 'Super Admin',
-        target: `${user.name} (${user.role})`,
-        category: 'Account Deactivation'
-      })
-    } catch (error) {
-      console.error('Error deleting user:', error)
-      throw error
+  /* =======================================================
+     INITIAL LOAD
+     ======================================================= */
+
+  useEffect(() => {
+    const timer =
+      window.setTimeout(
+        () => {
+          void loadData()
+        },
+        0
+      )
+
+    return () => {
+      window.clearTimeout(
+        timer
+      )
     }
-  }
+  }, [loadData])
 
-  const resetCredentials = async (id: string) => {
-    try {
-      const user = users.find(u => u.id === id)
-      if (!user) throw new Error('User not found')
+  /* =======================================================
+     REALTIME
+     ======================================================= */
 
-      // Send password reset email via Firebase Auth
-      const auth = getAuth()
-      await sendPasswordResetEmail(auth, user.email)
+  useEffect(() => {
+    const profilesChannel =
+      supabase
+        .channel(
+          'super-admin-profiles'
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'profiles',
+          },
+          () => {
+            void loadData()
+          }
+        )
+        .subscribe()
 
-      // Add audit log
-      await addAuditLog({
-        action: 'Credential Reset',
-        actor: 'Super Admin',
-        target: `${user.name} (${user.role})`,
-        category: 'Credential Reset'
-      })
-    } catch (error) {
-      console.error('Error resetting credentials:', error)
-      throw error
+    const departmentChannel =
+      supabase
+        .channel(
+          'super-admin-department-access'
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table:
+              'department_assignments',
+          },
+          () => {
+            void loadData()
+          }
+        )
+        .subscribe()
+
+    const auditChannel =
+      supabase
+        .channel(
+          'super-admin-audit-logs'
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'audit_logs',
+          },
+          () => {
+            void loadData()
+          }
+        )
+        .subscribe()
+
+    const settingsChannel =
+      supabase
+        .channel(
+          'super-admin-system-settings'
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table:
+              'system_settings',
+          },
+          () => {
+            void loadData()
+          }
+        )
+        .subscribe()
+
+    return () => {
+      void supabase.removeChannel(
+        profilesChannel
+      )
+
+      void supabase.removeChannel(
+        departmentChannel
+      )
+
+      void supabase.removeChannel(
+        auditChannel
+      )
+
+      void supabase.removeChannel(
+        settingsChannel
+      )
     }
-  }
+  }, [loadData])
 
-  const addDepartmentAssignment = async (assignment: Omit<DepartmentAssignment, 'id'>) => {
-    try {
-      const docRef = doc(collection(db, DEPARTMENT_ASSIGNMENTS_COLLECTION))
-      await setDoc(docRef, {
-        ...assignment,
-        createdAt: serverTimestamp()
-      })
+  /* =======================================================
+     AUDIT LOG
+     ======================================================= */
 
-      // Add audit log
-      await addAuditLog({
-        action: 'Department Assignment',
-        actor: 'Super Admin',
-        target: `${assignment.assignedAdmin} → ${assignment.departmentName}`,
-        category: 'Department Assignment'
-      })
-    } catch (error) {
-      console.error('Error adding department assignment:', error)
-      throw error
-    }
-  }
+  const addAuditLog =
+    useCallback(
+      async (
+        entry: Omit<
+          AuditLogEntry,
+          'id' | 'timestamp'
+        >
+      ) => {
+        try {
+          const {
+            error,
+          } =
+            await supabase
+              .from('audit_logs')
+              .insert({
+                action:
+                  entry.action,
 
-  const updateDepartmentAssignment = async (id: string, updates: Partial<DepartmentAssignment>) => {
-    try {
-      await updateDoc(doc(db, DEPARTMENT_ASSIGNMENTS_COLLECTION, id), {
-        ...updates,
-        updatedAt: serverTimestamp()
-      })
-    } catch (error) {
-      console.error('Error updating department assignment:', error)
-      throw error
-    }
-  }
+                actor:
+                  entry.actor,
 
-  const deleteDepartmentAssignment = async (id: string) => {
-    try {
-      await deleteDoc(doc(db, DEPARTMENT_ASSIGNMENTS_COLLECTION, id))
-    } catch (error) {
-      console.error('Error deleting department assignment:', error)
-      throw error
-    }
-  }
+                target:
+                  entry.target,
 
-  const addAuditLog = async (log: Omit<AuditLogEntry, 'id' | 'timestamp'>) => {
-    try {
-      const docRef = doc(collection(db, AUDIT_LOGS_COLLECTION))
-      await setDoc(docRef, {
-        ...log,
-        timestamp: serverTimestamp()
-      })
-    } catch (error) {
-      console.error('Error adding audit log:', error)
-      throw error
-    }
-  }
+                category:
+                  entry.category,
 
-  const logDocumentSubmission = async (documentId: string, documentName: string, submittedBy: string, submittedByName: string) => {
-    try {
-      await addAuditLog({
-        action: 'Document Submitted',
-        actor: submittedByName,
-        target: documentName,
-        category: 'Document Submission',
-        documentId,
-        documentName,
-        submittedBy,
-        submissionTime: new Date().toISOString()
-      })
-    } catch (error) {
-      console.error('Error logging document submission:', error)
-    }
-  }
+                document_id:
+                  entry.documentId ??
+                  null,
 
-  const logDocumentApproval = async (documentId: string, documentName: string, submittedBy: string, approvedBy: string, approvedByName: string) => {
-    try {
-      await addAuditLog({
-        action: 'Document Approved',
-        actor: approvedByName,
-        target: documentName,
-        category: 'Document Approval',
-        documentId,
-        documentName,
-        submittedBy,
-        approvedBy,
-        approvalTime: new Date().toISOString()
-      })
-    } catch (error) {
-      console.error('Error logging document approval:', error)
-    }
-  }
+                document_name:
+                  entry.documentName ??
+                  null,
 
-  const logDocumentRejection = async (documentId: string, documentName: string, submittedBy: string, rejectedBy: string, rejectedByName: string) => {
-    try {
-      await addAuditLog({
-        action: 'Document Rejected',
-        actor: rejectedByName,
-        target: documentName,
-        category: 'Document Rejection',
-        documentId,
-        documentName,
-        submittedBy,
-        approvedBy: rejectedBy,
-        approvalTime: new Date().toISOString()
-      })
-    } catch (error) {
-      console.error('Error logging document rejection:', error)
-    }
-  }
+                timestamp:
+                  new Date().toISOString(),
+              })
 
-  const updateSystemSettings = async (settings: Partial<SystemSettings>) => {
-    try {
-      await setDoc(doc(db, SYSTEM_SETTINGS_COLLECTION, SYSTEM_SETTINGS_DOC_ID), {
-        ...systemSettings,
-        ...settings,
-        updatedAt: serverTimestamp()
-      }, { merge: true })
+          if (error) {
+            console.error(
+              '[SuperAdminContext] Failed to add audit log:',
+              error
+            )
 
-      // Add audit log
-      await addAuditLog({
-        action: 'System Settings',
-        actor: 'Super Admin',
-        target: 'System configuration updated',
-        category: 'System Settings'
-      })
-    } catch (error) {
-      console.error('Error updating system settings:', error)
-      throw error
-    }
-  }
+            return
+          }
 
-  const refreshData = async () => {
-    setLoading(true)
-    try {
-      // Force refresh by re-fetching all data
-      const allUsers = await getAllUsers()
-      setUsers(allUsers.map(convertFirestoreUser))
-      setLoading(false)
-    } catch (error) {
-      console.error('Error refreshing data:', error)
-      setLoading(false)
-    }
-  }
+          console.info(
+            '[SuperAdminContext] Audit log created:',
+            entry.action
+          )
+        } catch (error) {
+          console.error(
+            '[SuperAdminContext] Failed to add audit log:',
+            error
+          )
+        }
+      },
+      []
+    )
+
+  /* =======================================================
+     ADD USER
+     ======================================================= */
+
+  const addUser =
+    useCallback(
+      async (
+        payload: CreateUserPayload,
+        password?: string
+      ): Promise<User> => {
+        try {
+          const databaseRole =
+            String(
+              payload.role
+            ).toLowerCase() ===
+              'admin' ||
+            String(
+              payload.role
+            ).toLowerCase() ===
+              'department admin'
+              ? 'admin'
+              : 'staff'
+
+          const {
+            data: authData,
+            error: authError,
+          } =
+            await supabase.auth.getUser()
+
+          if (
+            authError ||
+            !authData.user
+          ) {
+            throw new Error(
+              'Unable to identify the current user.'
+            )
+          }
+
+          const finalPassword =
+            password ??
+            payload.password
+
+          const created =
+            await createSupabaseUser(
+              {
+                ...payload,
+
+                role:
+                  databaseRole as CreateUserPayload['role'],
+
+                password:
+                  finalPassword,
+              },
+              authData.user.id
+            )
+
+          const createdUser =
+            convertProfileToUser(
+              created as unknown as SupabaseRow
+            )
+
+          await loadData()
+
+          void addAuditLog({
+            action:
+              'User Created',
+
+            actor:
+              'System Administrator',
+
+            target:
+              createdUser.email,
+
+            category:
+              'Account Creation',
+
+            documentId:
+              null,
+
+            documentName:
+              null,
+          })
+
+          return createdUser
+        } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : 'Unable to create user.'
+
+          if (
+            message
+              .toLowerCase()
+              .includes(
+                'already registered'
+              ) ||
+            message
+              .toLowerCase()
+              .includes(
+                'already exists'
+              ) ||
+            message
+              .toLowerCase()
+              .includes(
+                'duplicate'
+              )
+          ) {
+            throw new Error(
+              'This email address is already registered.'
+            )
+          }
+
+          throw error
+        }
+      },
+      [
+        addAuditLog,
+        loadData,
+      ]
+    )
+
+  /* =======================================================
+     UPDATE USER
+     ======================================================= */
+
+  const updateUser =
+    useCallback(
+      async (
+        id: string,
+        updates: Partial<User>
+      ) => {
+        const payload: Record<
+          string,
+          unknown
+        > = {
+          action: 'update',
+          userId: id,
+        }
+
+        if (
+          updates.name !==
+          undefined
+        ) {
+          payload.fullName =
+            updates.name
+        }
+
+        if (
+          updates.email !==
+          undefined
+        ) {
+          payload.email =
+            updates.email
+        }
+
+        if (
+          updates.department !==
+          undefined
+        ) {
+          payload.department =
+            updates.department
+        }
+
+        if (
+          updates.employeeId !==
+          undefined
+        ) {
+          payload.employeeId =
+            updates.employeeId
+        }
+
+        if (
+          updates.phone !==
+          undefined
+        ) {
+          payload.phone =
+            updates.phone
+        }
+
+        if (
+          updates.position !==
+          undefined
+        ) {
+          payload.position =
+            updates.position
+        }
+
+        if (
+          updates.role !==
+          undefined
+        ) {
+          payload.role =
+            updates.role ===
+            'Department Admin'
+              ? 'admin'
+              : 'staff'
+        }
+
+        if (
+          updates.status !==
+          undefined
+        ) {
+          payload.status =
+            updates.status ===
+            'Deactivated'
+              ? 'deactivated'
+              : updates.status ===
+                  'Inactive'
+                ? 'locked'
+                : 'active'
+        }
+
+        await invokeManageUser(
+          payload
+        )
+
+        await loadData()
+      },
+      [loadData]
+    )
+
+  /* =======================================================
+     DELETE USER
+     ======================================================= */
+
+  const deleteUser =
+    useCallback(
+      async (
+        id: string
+      ) => {
+        const existing =
+          users.find(
+            user =>
+              user.id === id
+          )
+
+        await invokeManageUser({
+          action: 'delete',
+          userId: id,
+        })
+
+        setUsers(
+          current =>
+            current.filter(
+              user =>
+                user.id !== id
+            )
+        )
+
+        void addAuditLog({
+          action:
+            'User Deleted',
+
+          actor:
+            'System Administrator',
+
+          target:
+            existing?.email ??
+            id,
+
+          category:
+            'Account Deletion',
+
+          documentId:
+            null,
+
+          documentName:
+            null,
+        })
+
+        await loadData()
+      },
+      [
+        addAuditLog,
+        loadData,
+        users,
+      ]
+    )
+
+  /* =======================================================
+     RESET CREDENTIALS
+     ======================================================= */
+
+  const resetCredentials =
+    useCallback(
+      async (
+        email: string
+      ) => {
+        const {
+          error,
+        } =
+          await supabase.auth.resetPasswordForEmail(
+            email
+          )
+
+        if (error) {
+          throw error
+        }
+
+        void addAuditLog({
+          action:
+            'Credentials Reset',
+
+          actor:
+            'System Administrator',
+
+          target:
+            email,
+
+          category:
+            'Credential Reset',
+
+          documentId:
+            null,
+
+          documentName:
+            null,
+        })
+      },
+      [addAuditLog]
+    )
+
+  /* =======================================================
+     ADD DEPARTMENT ASSIGNMENT
+     ======================================================= */
+
+  const addDepartmentAssignment =
+    useCallback(
+      async (
+        assignment:
+          | {
+              requestingDepartment: string
+              targetDepartment: string
+              permission?: 'view'
+              status?:
+                | 'Active'
+                | 'Inactive'
+            }
+          | string,
+        targetDepartment?: string
+      ) => {
+        const requestingDepartment =
+          typeof assignment ===
+          'string'
+            ? assignment
+            : assignment.requestingDepartment
+
+        const target =
+          typeof assignment ===
+          'string'
+            ? targetDepartment ?? ''
+            : assignment.targetDepartment
+
+        if (
+          requestingDepartment ===
+          target
+        ) {
+          throw new Error(
+            'The requesting department and target department must be different.'
+          )
+        }
+
+        if (!target) {
+          throw new Error(
+            'Target department is required.'
+          )
+        }
+
+        const {
+          data: authData,
+          error: authError,
+        } =
+          await supabase.auth.getUser()
+
+        if (
+          authError ||
+          !authData.user
+        ) {
+          throw new Error(
+            'Unable to identify the current user.'
+          )
+        }
+
+        const status =
+          typeof assignment ===
+          'string'
+            ? 'Active'
+            : assignment.status ??
+              'Active'
+
+        const {
+          error,
+        } =
+          await supabase
+            .from(
+              'department_assignments'
+            )
+            .insert({
+              requesting_department:
+                requestingDepartment,
+
+              target_department:
+                target,
+
+              permission:
+                'view',
+
+              status,
+
+              created_by:
+                authData.user.id,
+            })
+
+        if (error) {
+          if (
+            error.code ===
+            '23505'
+          ) {
+            throw new Error(
+              'This department access already exists.'
+            )
+          }
+
+          throw error
+        }
+
+        void addAuditLog({
+          action:
+            'Department Access Created',
+
+          actor:
+            'System Administrator',
+
+          target:
+            `${requestingDepartment} ? ${target}`,
+
+          category:
+            'Department Access',
+
+          documentId:
+            null,
+
+          documentName:
+            null,
+        })
+
+        await loadData()
+      },
+      [
+        addAuditLog,
+        loadData,
+      ]
+    )
+
+  /* =======================================================
+     UPDATE DEPARTMENT ASSIGNMENT
+     ======================================================= */
+
+  const updateDepartmentAssignment =
+    useCallback(
+      async (
+        id: string,
+        updates: Partial<DepartmentAssignment>
+      ) => {
+        const existing =
+          departmentAssignments.find(
+            assignment =>
+              assignment.id === id
+          )
+
+        if (!existing) {
+          throw new Error(
+            'Department access record not found.'
+          )
+        }
+
+        const requestingDepartment =
+          updates.requestingDepartment ??
+          existing.requestingDepartment
+
+        const targetDepartment =
+          updates.targetDepartment ??
+          existing.targetDepartment
+
+        if (
+          requestingDepartment ===
+          targetDepartment
+        ) {
+          throw new Error(
+            'The requesting department and target department must be different.'
+          )
+        }
+
+        const databaseUpdates: Record<
+          string,
+          unknown
+        > = {
+          updated_at:
+            new Date().toISOString(),
+
+          permission:
+            'view',
+        }
+
+        if (
+          updates.requestingDepartment !==
+          undefined
+        ) {
+          databaseUpdates.requesting_department =
+            updates.requestingDepartment
+        }
+
+        if (
+          updates.targetDepartment !==
+          undefined
+        ) {
+          databaseUpdates.target_department =
+            updates.targetDepartment
+        }
+
+        if (
+          updates.status !==
+          undefined
+        ) {
+          databaseUpdates.status =
+            updates.status
+        }
+
+        const {
+          error,
+        } =
+          await supabase
+            .from(
+              'department_assignments'
+            )
+            .update(
+              databaseUpdates
+            )
+            .eq(
+              'id',
+              id
+            )
+
+        if (error) {
+          throw error
+        }
+
+        if (
+          updates.status !==
+          undefined
+        ) {
+          void addAuditLog({
+            action:
+              updates.status ===
+              'Active'
+                ? 'Department Access Activated'
+                : 'Department Access Deactivated',
+
+            actor:
+              'System Administrator',
+
+            target:
+              `${requestingDepartment} ? ${targetDepartment}`,
+
+            category:
+              'Department Access',
+
+            documentId:
+              null,
+
+            documentName:
+              null,
+          })
+        }
+
+        await loadData()
+      },
+      [
+        addAuditLog,
+        departmentAssignments,
+        loadData,
+      ]
+    )
+
+  /* =======================================================
+     DELETE DEPARTMENT ASSIGNMENT
+     ======================================================= */
+
+  const deleteDepartmentAssignment =
+    useCallback(
+      async (
+        id: string
+      ) => {
+        const existing =
+          departmentAssignments.find(
+            assignment =>
+              assignment.id === id
+          )
+
+        const {
+          error,
+        } =
+          await supabase
+            .from(
+              'department_assignments'
+            )
+            .delete()
+            .eq(
+              'id',
+              id
+            )
+
+        if (error) {
+          throw error
+        }
+
+        void addAuditLog({
+          action:
+            'Department Access Deleted',
+
+          actor:
+            'System Administrator',
+
+          target:
+            existing
+              ? `${existing.requestingDepartment} ? ${existing.targetDepartment}`
+              : id,
+
+          category:
+            'Department Access',
+
+          documentId:
+            null,
+
+          documentName:
+            null,
+        })
+
+        await loadData()
+      },
+      [
+        addAuditLog,
+        departmentAssignments,
+        loadData,
+      ]
+    )
+
+  /* =======================================================
+     DOCUMENT AUDIT HELPERS
+     ======================================================= */
+
+  const logDocumentSubmission =
+    useCallback(
+      async (
+        documentId: string,
+        documentName: string,
+        actor: string,
+        target = ''
+      ) => {
+        await addAuditLog({
+          action:
+            'Document Submitted',
+
+          actor,
+
+          target,
+
+          category:
+            'Document Submission',
+
+          documentId,
+
+          documentName,
+        })
+      },
+      [addAuditLog]
+    )
+
+  const logDocumentApproval =
+    useCallback(
+      async (
+        documentId: string,
+        documentName: string,
+        actor: string,
+        target = ''
+      ) => {
+        await addAuditLog({
+          action:
+            'Document Approved',
+
+          actor,
+
+          target,
+
+          category:
+            'Document Approval',
+
+          documentId,
+
+          documentName,
+        })
+      },
+      [addAuditLog]
+    )
+
+  const logDocumentRejection =
+    useCallback(
+      async (
+        documentId: string,
+        documentName: string,
+        actor: string,
+        target = ''
+      ) => {
+        await addAuditLog({
+          action:
+            'Document Rejected',
+
+          actor,
+
+          target,
+
+          category:
+            'Document Rejection',
+
+          documentId,
+
+          documentName,
+        })
+      },
+      [addAuditLog]
+    )
+
+  /* =======================================================
+     SYSTEM SETTINGS
+     ======================================================= */
+
+  const updateSystemSettings =
+    useCallback(
+      async (
+        updates: Partial<SystemSettings>
+      ) => {
+        const merged:
+          SystemSettings = {
+          ocrSettings: {
+            ...systemSettings.ocrSettings,
+            ...(updates.ocrSettings ??
+              {}),
+          },
+
+          notifications: {
+            ...systemSettings.notifications,
+            ...(updates.notifications ??
+              {}),
+          },
+
+          securitySettings: {
+            ...systemSettings.securitySettings,
+            ...(updates.securitySettings ??
+              {}),
+          },
+
+          auditLogSettings: {
+            ...systemSettings.auditLogSettings,
+            ...(updates.auditLogSettings ??
+              {}),
+          },
+
+          systemInformation: {
+            ...systemSettings.systemInformation,
+            ...(updates.systemInformation ??
+              {}),
+          },
+        }
+
+        const {
+          error,
+        } =
+          await supabase
+            .from(
+              'system_settings'
+            )
+            .upsert(
+              {
+                id: 'default',
+
+                ocr_settings:
+                  merged.ocrSettings,
+
+                notifications:
+                  merged.notifications,
+
+                security_settings:
+                  merged.securitySettings,
+
+                audit_log_settings:
+                  merged.auditLogSettings,
+
+                system_information:
+                  merged.systemInformation,
+
+                updated_at:
+                  new Date().toISOString(),
+              },
+              {
+                onConflict:
+                  'id',
+              }
+            )
+
+        if (error) {
+          throw error
+        }
+
+        setSystemSettings(
+          merged
+        )
+
+        void addAuditLog({
+          action:
+            'System Settings Updated',
+
+          actor:
+            'System Administrator',
+
+          target:
+            'System Settings',
+
+          category:
+            'System Settings',
+
+          documentId:
+            null,
+
+          documentName:
+            null,
+        })
+
+        await loadData()
+      },
+      [
+        addAuditLog,
+        loadData,
+        systemSettings,
+      ]
+    )
+
+  /* =======================================================
+     REFRESH
+     ======================================================= */
+
+  const refreshData =
+    useCallback(async () => {
+      await loadData()
+    }, [loadData])
+
+  /* =======================================================
+     PROVIDER
+     ======================================================= */
 
   return (
-    <SuperAdminContext.Provider value={{
-      users,
-      addUser,
-      updateUser,
-      deleteUser,
-      resetCredentials,
-      departmentAssignments,
-      addDepartmentAssignment,
-      updateDepartmentAssignment,
-      deleteDepartmentAssignment,
-      auditLogs,
-      addAuditLog,
-      logDocumentSubmission,
-      logDocumentApproval,
-      logDocumentRejection,
-      systemSettings,
-      updateSystemSettings,
-      refreshData,
-      loading
-    }}>
+    <SuperAdminContext.Provider
+      value={{
+        /*
+         * Theme comes from the global ThemeProvider.
+         */
+        isDark,
+        toggleTheme,
+        setTheme,
+
+        users,
+        addUser,
+        updateUser,
+        deleteUser,
+        resetCredentials,
+
+        departmentAssignments,
+        addDepartmentAssignment,
+        updateDepartmentAssignment,
+        deleteDepartmentAssignment,
+
+        auditLogs,
+        addAuditLog,
+        logDocumentSubmission,
+        logDocumentApproval,
+        logDocumentRejection,
+
+        systemSettings,
+        updateSystemSettings,
+
+        refreshData,
+        loading,
+      }}
+    >
       {children}
     </SuperAdminContext.Provider>
   )
 }
 
+/* =========================================================
+   HOOK
+   ========================================================= */
+
 export function useSuperAdmin() {
-  const context = useContext(SuperAdminContext)
-  if (context === undefined) {
-    throw new Error('useSuperAdmin must be used within a SuperAdminProvider')
+  const context =
+    useContext(
+      SuperAdminContext
+    )
+
+  if (!context) {
+    throw new Error(
+      'useSuperAdmin must be used within a SuperAdminProvider'
+    )
   }
+
   return context
 }

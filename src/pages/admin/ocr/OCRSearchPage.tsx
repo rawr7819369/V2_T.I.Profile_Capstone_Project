@@ -1,10 +1,20 @@
 import { useState, useEffect } from 'react'
 import AdminLayout from '../../../layouts/AdminLayout'
 import OCRSearch from '../../../modules/ocr/OCRSearch'
-import { collection, query as firestoreQuery, where, onSnapshot } from 'firebase/firestore'
-import { db } from '../../../firebase/config'
+import { supabase } from '../../../supabase/config'
 import { useAuthContext } from '../../../context/AuthContext'
-import type { InstitutionDocument } from '../../../firebase/documents'
+
+interface SearchDocument {
+  id: string
+  fileName: string
+  uploadedAt: string | null
+  ocrProcessed: boolean
+  ocrConfidence: number
+  extractedText: string
+  title: string
+  tags: string[]
+  department: string
+}
 
 interface SearchResult {
   id: string
@@ -19,30 +29,135 @@ interface SearchResult {
 export default function OCRSearchPage() {
   const { userProfile } = useAuthContext()
   const [searchQuery, setSearchQuery] = useState('')
-  const [allDocuments, setAllDocuments] = useState<InstitutionDocument[]>([])
+  const [allDocuments, setAllDocuments] = useState<SearchDocument[]>([])
   const [results, setResults] = useState<SearchResult[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    if (!userProfile) return
+    if (!userProfile) {
+      setAllDocuments([])
+      setLoading(false)
+      return
+    }
 
-    const deptId = (userProfile.department || 'general').toLowerCase().trim()
-    
-    const q = firestoreQuery(
-      collection(db, 'documents'),
-      where('departmentId', '==', deptId)
+    const deptId = (
+      userProfile.department || 'general'
     )
+      .toLowerCase()
+      .trim()
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const documents = snapshot.docs.map(doc => doc.data() as InstitutionDocument)
-      setAllDocuments(documents)
-      setLoading(false)
-    }, (error) => {
-      console.error('Error loading documents for search:', error)
-      setLoading(false)
-    })
+    const loadDocuments = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('documents')
+          .select(
+            `
+              id,
+              file_name,
+              uploaded_at,
+              ocr_processed,
+              ocr_confidence,
+              extracted_text,
+              metadata
+            `
+          )
+          .eq('department_id', deptId)
+          .order('uploaded_at', {
+            ascending: false,
+          })
 
-    return () => unsubscribe()
+        if (error) {
+          throw error
+        }
+
+        const documents: SearchDocument[] = (
+          data || []
+        ).map(row => {
+          const metadata =
+            (row.metadata as Record<string, unknown> | null) ||
+            {}
+
+          const tags = Array.isArray(metadata.tags)
+            ? metadata.tags.filter(
+                (tag): tag is string =>
+                  typeof tag === 'string'
+              )
+            : []
+
+          const title =
+            typeof metadata.title === 'string'
+              ? metadata.title
+              : ''
+
+          const department =
+            typeof metadata.department === 'string'
+              ? metadata.department
+              : deptId || 'General'
+
+          const ocrConfidence =
+            row.ocr_confidence !== null &&
+            row.ocr_confidence !== undefined
+              ? Number(row.ocr_confidence)
+              : 0
+
+          return {
+            id: String(row.id),
+            fileName: String(
+              row.file_name || 'Untitled Document'
+            ),
+            uploadedAt: row.uploaded_at
+              ? String(row.uploaded_at)
+              : null,
+            ocrProcessed: Boolean(
+              row.ocr_processed
+            ),
+            ocrConfidence: Number.isFinite(
+              ocrConfidence
+            )
+              ? ocrConfidence
+              : 0,
+            extractedText: String(
+              row.extracted_text || ''
+            ),
+            title,
+            tags,
+            department,
+          }
+        })
+
+        setAllDocuments(documents)
+      } catch (error) {
+        console.error(
+          'Error loading documents for search:',
+          error
+        )
+        setAllDocuments([])
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    void loadDocuments()
+
+    const channel = supabase
+      .channel(`ocr-search-${userProfile.uid}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'documents',
+          filter: `department_id=eq.${deptId}`,
+        },
+        () => {
+          void loadDocuments()
+        }
+      )
+      .subscribe()
+
+    return () => {
+      void supabase.removeChannel(channel)
+    }
   }, [userProfile])
 
   useEffect(() => {
@@ -51,15 +166,28 @@ export default function OCRSearchPage() {
       return
     }
 
-    const query = searchQuery.toLowerCase()
+    const query = searchQuery
+      .trim()
+      .toLowerCase()
+
     const filtered = allDocuments
-      .filter((doc) => doc.ocrProcessed)
-      .filter((doc) => {
-        const title = (doc.metadata.title || doc.fileName).toLowerCase()
-        const extractedText = (doc.extractedText || '').toLowerCase()
-        const tags = (doc.metadata.tags || []).join(' ').toLowerCase()
-        const department = (doc.metadata.department || '').toLowerCase()
-        
+      .filter(document => document.ocrProcessed)
+      .filter(document => {
+        const title = (
+          document.title ||
+          document.fileName
+        ).toLowerCase()
+
+        const extractedText =
+          document.extractedText.toLowerCase()
+
+        const tags = document.tags
+          .join(' ')
+          .toLowerCase()
+
+        const department =
+          document.department.toLowerCase()
+
         return (
           title.includes(query) ||
           extractedText.includes(query) ||
@@ -67,16 +195,34 @@ export default function OCRSearchPage() {
           department.includes(query)
         )
       })
-      .map((doc) => {
-        const uploadedAt = doc.uploadedAt?.toDate() || new Date()
+      .map(document => {
+        const uploadedAt = document.uploadedAt
+          ? new Date(document.uploadedAt)
+          : new Date()
+
         return {
-          id: doc.id,
-          name: doc.metadata.title || doc.fileName,
-          department: doc.metadata.department || 'General',
-          accuracy: doc.ocrConfidence || 0,
-          keywords: doc.metadata.tags || [],
-          previewText: doc.extractedText?.substring(0, 200) || 'No text extracted',
-          date: uploadedAt.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }),
+          id: document.id,
+          name:
+            document.title ||
+            document.fileName,
+          department:
+            document.department ||
+            'General',
+          accuracy: document.ocrConfidence,
+          keywords: document.tags,
+          previewText:
+            document.extractedText.substring(
+              0,
+              200
+            ) || 'No text extracted',
+          date: uploadedAt.toLocaleDateString(
+            'en-US',
+            {
+              year: 'numeric',
+              month: 'short',
+              day: 'numeric',
+            }
+          ),
         }
       })
 
@@ -85,7 +231,13 @@ export default function OCRSearchPage() {
 
   return (
     <AdminLayout>
-      <OCRSearch query={searchQuery} onQueryChange={setSearchQuery} results={results} loading={loading} />
+      <OCRSearch
+        query={searchQuery}
+        onQueryChange={setSearchQuery}
+        results={results}
+        loading={loading}
+      />
     </AdminLayout>
   )
 }
+

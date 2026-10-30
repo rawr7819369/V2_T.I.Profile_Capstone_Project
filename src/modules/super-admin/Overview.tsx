@@ -2,7 +2,7 @@ import { motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import { Activity, Building2, HardDrive, Users2, ShieldCheck } from 'lucide-react'
 import StatCard from '../../components/super-admin/StatCard'
-import { getAllUsers } from '../../firebase/firestore'
+import { getAllUsers } from '../../supabase/profiles'
 
 interface StatData {
   title: string
@@ -23,9 +23,12 @@ export default function Overview() {
   ])
 
   useEffect(() => {
-    loadStats()
-    // Refresh stats every 30 seconds for real-time updates
-    const interval = setInterval(loadStats, 30000)
+    void loadStats()
+
+    const interval = setInterval(() => {
+      void loadStats()
+    }, 30000)
+
     return () => clearInterval(interval)
   }, [])
 
@@ -35,29 +38,28 @@ export default function Overview() {
       const now = Date.now()
       const thirtyDaysAgo = now - (30 * 24 * 60 * 60 * 1000)
 
-      // Calculate total users
       const totalUsers = users.length
 
-      // Calculate active users (last login within 30 days)
       const activeUsers = users.filter((user) => {
         if (!user.lastLoginAt) return false
-        let lastLoginTime: number
-        if (typeof user.lastLoginAt === 'object' && 'toMillis' in user.lastLoginAt) {
-          lastLoginTime = user.lastLoginAt.toMillis()
-        } else {
-          lastLoginTime = new Date(user.lastLoginAt as any).getTime()
-        }
+
+        const lastLoginTime = new Date(user.lastLoginAt).getTime()
+
+        if (Number.isNaN(lastLoginTime)) return false
+
         return lastLoginTime > thirtyDaysAgo
       }).length
 
-      // Calculate unique departments
-      const departments = new Set(users.map((user) => user.department || 'General')).size
+      const departments = new Set(
+        users.map((user) => user.department || 'General')
+      ).size
 
-      // Calculate department admins
       const adminCount = users.filter((user) => user.role === 'admin').length
 
-      // Calculate active percentage
-      const activePercentage = totalUsers > 0 ? Math.round((activeUsers / totalUsers) * 100) : 0
+      const activePercentage =
+        totalUsers > 0
+          ? Math.round((activeUsers / totalUsers) * 100)
+          : 0
 
       setStats([
         {
@@ -109,7 +111,12 @@ export default function Overview() {
   return (
     <div className="grid gap-4 xl:grid-cols-5 md:grid-cols-2">
       {stats.map((stat, index) => (
-        <motion.div key={stat.title} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.04 }}>
+        <motion.div
+          key={stat.title}
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: index * 0.04 }}
+        >
           <StatCard {...stat} />
         </motion.div>
       ))}

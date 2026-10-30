@@ -1,337 +1,606 @@
-import { Route, Routes } from 'react-router-dom'
-import Login from './pages/auth/Login'
+
+import { Navigate, Route, Routes } from 'react-router-dom'
+
 import ProtectedRoute from './components/auth/ProtectedRoute'
+
 import { AuditLogProvider } from './context/AuditLogContext'
+import { SuperAdminProvider } from './context/SuperAdminContext'
 
-// Admin
-import Dashboard from './pages/admin/Dashboard'
-import AdminProfile from './pages/admin/Profile'
-import AdminUserManagement from './pages/admin/UserManagement'
-import FileManagement from './pages/admin/FileManagement'
-import DocumentManagement from './pages/admin/DocumentManagement'
-import OCRCenter from './pages/admin/OCRCenter'
-import OCRHistoryPage from './pages/admin/ocr/OCRHistoryPage'
-import OCROverviewPage from './pages/admin/ocr/OCROverviewPage'
-import OCRQueuePage from './pages/admin/ocr/OCRQueuePage'
-import OCRSearchPage from './pages/admin/ocr/OCRSearchPage'
-import OCRUploadPage from './pages/admin/ocr/OCRUploadPage'
-import SmartSearch from './pages/admin/SmartSearch'
-import SharedWithMe from './pages/admin/SharedWithMe'
-import Recent from './pages/admin/Recent'
-import Starred from './pages/admin/Starred'
-import Spam from './pages/admin/Spam'
-import Trash from './pages/admin/Trash'
-import DepartmentSettings from './pages/admin/DepartmentSettings'
-import StoragePage from './pages/admin/Storage'
+import SuperAdminLayout from './layouts/SuperAdminLayout'
 
-// Super Admin
+/*
+ * ============================================================
+ * AUTHENTICATION
+ * ============================================================
+ */
+import LoginPage from './pages/auth/Login'
+
+/*
+ * ============================================================
+ * SUPER ADMIN
+ * ============================================================
+ */
 import SuperAdminDashboardPage from './pages/super-admin/Dashboard'
 import SuperAdminUserManagementPage from './pages/super-admin/UserManagement'
 import SuperAdminDepartmentManagementPage from './pages/super-admin/DepartmentManagement'
 import SuperAdminSystemSettingsPage from './pages/super-admin/SystemSettings'
 import SuperAdminAuditLogPage from './pages/super-admin/AuditLog'
-import { SuperAdminProvider } from './context/SuperAdminContext'
 
-// Staff
-import StaffDashboard from './pages/staff/Dashboard'
-import StaffDocumentManagement from './pages/staff/DocumentManagement'
-import StaffUpload from './pages/staff/Upload'
-import StaffScan from './pages/staff/Scan'
-import StaffOCRReview from './pages/staff/OCRReview'
-import StaffSearch from './pages/staff/Search'
-import StaffSubmitted from './pages/staff/Submitted'
-import StaffUploadHistory from './pages/staff/UploadHistory'
-import StaffFilteredDocuments from './pages/staff/FilteredDocuments'
-import StaffRecent from './pages/staff/Recent'
-import StaffStorage from './pages/staff/Storage'
-import StaffProfile from './pages/staff/Profile'
+/*
+ * ============================================================
+ * DEPARTMENT ADMIN
+ * ============================================================
+ */
+import AdminDashboardPage from './pages/admin/Dashboard'
+import AdminUploadPage from './pages/admin/Upload'
+import AdminDocumentsPage from './pages/admin/DocumentManagement'
+import AdminUserManagementPage from './pages/admin/UserManagement'
+import AdminDepartmentSettingsPage from './pages/admin/DepartmentSettings'
+import AdminFileManagementPage from './pages/admin/FileManagement'
+import AdminOCRCenterPage from './pages/admin/OCRCenter'
+import AdminPendingDocumentVerificationPage from './pages/admin/PendingDocumentVerification'
+import AdminProfilePage from './pages/admin/Profile'
+import AdminSearchSettingsPage from './pages/admin/SearchSettingsPage'
+import AdminSharedWithMePage from './pages/admin/SharedWithMe'
+import AdminSmartSearchPage from './pages/admin/SmartSearch'
+import AdminSpamPage from './pages/admin/Spam'
+import AdminStarredPage from './pages/admin/Starred'
+import AdminTrashPage from './pages/admin/Trash'
+import AdminAuditLogPage from './pages/admin/AuditLog'
+import AdminFolderManagementPage from './pages/admin/FolderManagement'
 
-// Landing
-import LandingPage from './pages/landing/LandingPage'
+/*
+ * ============================================================
+ * STAFF
+ * ============================================================
+ */
+import StaffDashboardPage from './pages/staff/Dashboard'
+import StaffUploadPage from './pages/staff/Upload'
+import StaffScanPage from './pages/staff/Scan'
+import StaffOCRReviewPage from './pages/staff/OCRReview'
+import StaffSearchPage from './pages/staff/Search'
+import StaffSubmittedPage from './pages/staff/Submitted'
+import StaffUploadHistoryPage from './pages/staff/UploadHistory'
+import StaffFilteredDocumentsPage from './pages/staff/FilteredDocuments'
+import StaffDocumentsPage from './pages/staff/DocumentManagement'
+import StaffAuditLogPage from './pages/staff/AuditLog'
+import StaffProfilePage from './pages/staff/Profile'
+import StaffFolderManagementPage from './pages/staff/FolderManagement'
+import StaffTrashPage from './pages/staff/Trash'
 
-function App() {
+export default function App() {
   return (
     <Routes>
-      {/* Public routes */}
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/login" element={<Login />} />
+      {/* ====================================================== */}
+      {/* AUTHENTICATION                                         */}
+      {/* ====================================================== */}
 
-      {/* ── Admin Routes ─────────────────────────────────────── */}
-      <Route path="/dashboard" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <Dashboard />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/profile" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <AdminProfile />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/admin/users" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <AdminUserManagement />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/file-management" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <FileManagement />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/document-management" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <DocumentManagement />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/ocr-center" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <OCRCenter />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/ocr-center/overview" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <OCROverviewPage />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/ocr-center/upload" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <OCRUploadPage />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/ocr-center/queue" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <OCRQueuePage />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/ocr-center/search" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <OCRSearchPage />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/ocr-center/history" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <OCRHistoryPage />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/smart-search" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <SmartSearch />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/library/shared" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <SharedWithMe />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/library/recent" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <Recent />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/library/starred" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <Starred />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/library/spam" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <Spam />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/library/trash" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <Trash />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/department-settings" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <DepartmentSettings />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/storage" element={
-        <ProtectedRoute allowedRoles={['admin']}>
-          <AuditLogProvider>
-            <StoragePage />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
+      <Route
+        path="/login"
+        element={<LoginPage />}
+      />
 
-      {/* ── Staff Routes ──────────────────────────────────────── */}
-      <Route path="/staff" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffDashboard />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/staff/dashboard" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffDashboard />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/staff/documents" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffDocumentManagement />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/staff/profile" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffProfile />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/staff/upload" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffUpload />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/staff/scan" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffScan />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/staff/ocr-review" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffOCRReview />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/staff/search" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffSearch />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/staff/submitted" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffSubmitted />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/staff/upload-history" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffUploadHistory />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/staff/filtered" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffFilteredDocuments />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/staff/recent" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffRecent />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/staff/storage" element={
-        <ProtectedRoute allowedRoles={['staff']}>
-          <AuditLogProvider>
-            <StaffStorage />
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
+      {/* ====================================================== */}
+      {/* DEFAULT / FALLBACK                                     */}
+      {/* ====================================================== */}
 
-      {/* ── Super Admin Routes ────────────────────────────────── */}
-      <Route path="/super-admin" element={
-        <ProtectedRoute allowedRoles={['super-admin']}>
-          <AuditLogProvider>
-            <SuperAdminProvider>
-              <SuperAdminDashboardPage />
-            </SuperAdminProvider>
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/super-admin/users" element={
-        <ProtectedRoute allowedRoles={['super-admin']}>
-          <AuditLogProvider>
-            <SuperAdminProvider>
-              <SuperAdminUserManagementPage />
-            </SuperAdminProvider>
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/super-admin/departments" element={
-        <ProtectedRoute allowedRoles={['super-admin']}>
-          <AuditLogProvider>
-            <SuperAdminProvider>
-              <SuperAdminDepartmentManagementPage />
-            </SuperAdminProvider>
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/super-admin/settings" element={
-        <ProtectedRoute allowedRoles={['super-admin']}>
-          <AuditLogProvider>
-            <SuperAdminProvider>
-              <SuperAdminSystemSettingsPage />
-            </SuperAdminProvider>
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
-      <Route path="/super-admin/audit" element={
-        <ProtectedRoute allowedRoles={['super-admin']}>
-          <AuditLogProvider>
-            <SuperAdminProvider>
-              <SuperAdminAuditLogPage />
-            </SuperAdminProvider>
-          </AuditLogProvider>
-        </ProtectedRoute>
-      } />
+      <Route
+        path="/"
+        element={
+          <Navigate
+            to="/super-admin"
+            replace
+          />
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* SUPER ADMIN                                            */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/super-admin"
+        element={
+          <ProtectedRoute
+            allowedRoles={['super-admin']}
+          >
+            <AuditLogProvider>
+              <SuperAdminProvider>
+                <SuperAdminLayout />
+              </SuperAdminProvider>
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      >
+        <Route
+          index
+          element={<SuperAdminDashboardPage />}
+        />
+
+        <Route
+          path="users"
+          element={<SuperAdminUserManagementPage />}
+        />
+
+        <Route
+          path="departments"
+          element={<SuperAdminDepartmentManagementPage />}
+        />
+
+        <Route
+          path="settings"
+          element={<SuperAdminSystemSettingsPage />}
+        />
+
+        <Route
+          path="audit"
+          element={<SuperAdminAuditLogPage />}
+        />
+      </Route>
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — DASHBOARD                           */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminDashboardPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — UPLOAD DOCUMENT                     */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/upload"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminUploadPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — DOCUMENT MANAGEMENT                 */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/documents"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminDocumentsPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — FILE MANAGEMENT                     */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/files"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminFileManagementPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — FOLDER MANAGEMENT                   */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/folders"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminFolderManagementPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — PENDING VERIFICATION                */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/pending-verification"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminPendingDocumentVerificationPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — OCR CENTER                          */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/ocr"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminOCRCenterPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — SEARCH                              */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/search"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminSmartSearchPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — SHARED WITH ME                      */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/shared-with-me"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminSharedWithMePage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — STARRED                             */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/starred"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminStarredPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — TRASH                               */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/trash"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminTrashPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — SPAM                                */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/spam"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminSpamPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — USER MANAGEMENT                     */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/users"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminUserManagementPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — DEPARTMENT SETTINGS                 */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/department-settings"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminDepartmentSettingsPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — SEARCH SETTINGS                     */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/search-settings"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminSearchSettingsPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — PROFILE                             */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/profile"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminProfilePage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* DEPARTMENT ADMIN — AUDIT LOG                           */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/admin/audit"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminAuditLogPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — DASHBOARD                                      */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffDashboardPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — UPLOAD DOCUMENT                                */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff/upload"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffUploadPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — SCAN DOCUMENT                                  */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff/scan"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffScanPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — OCR REVIEW                                     */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff/ocr-review"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffOCRReviewPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — SEARCH                                         */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff/search"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffSearchPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — SUBMITTED DOCUMENTS                            */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff/submitted"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffSubmittedPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — UPLOAD HISTORY                                 */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff/upload-history"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffUploadHistoryPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — FILTERED DOCUMENTS                             */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff/filtered"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffFilteredDocumentsPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — DOCUMENT MANAGEMENT                            */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff/documents"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffDocumentsPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — FOLDER MANAGEMENT                              */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff/folders"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffFolderManagementPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — TRASH (NEW)                                    */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff/trash"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffTrashPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — AUDIT LOG                                      */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff/audit-log"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffAuditLogPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* STAFF — PROFILE                                        */}
+      {/* ====================================================== */}
+
+      <Route
+        path="/staff/profile"
+        element={
+          <ProtectedRoute allowedRoles={['staff']}>
+            <AuditLogProvider>
+              <StaffProfilePage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ====================================================== */}
+      {/* UNKNOWN ROUTES                                        */}
+      {/* ====================================================== */}
+
+      <Route
+        path="*"
+        element={
+          <Navigate
+            to="/login"
+            replace
+          />
+        }
+      />
     </Routes>
   )
 }
-
-export default App

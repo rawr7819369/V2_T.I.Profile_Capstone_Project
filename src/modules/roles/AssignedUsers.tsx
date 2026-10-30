@@ -1,4 +1,4 @@
-import type { AssignedUser } from '../../pages/super-admin/RolesPermissions'
+import type { AssignedUser } from '../../types/roles'
 
 interface AssignedUsersProps {
   users: AssignedUser[]

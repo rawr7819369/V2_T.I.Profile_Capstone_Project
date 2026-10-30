@@ -1,11 +1,37 @@
-import { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
-import { collection, query, where, onSnapshot } from 'firebase/firestore'
-import { db } from '../firebase/config'
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react'
+
+import { supabase } from '../supabase/config'
 import { useAuthContext } from './AuthContext'
 
-interface Notification {
+export type NotificationType =
+  | 'pending_document'
+  | 'submitted'
+  | 'document_submitted'
+  | 'staff_login'
+  | 'login'
+  | 'resubmitted'
+  | 'document_resubmitted'
+  | 'approved'
+  | 'verified'
+  | 'rejected'
+  | 'returned'
+  | 'returned_for_correction'
+  | 'system'
+  | 'ocr_correction_pending'
+  | 'ocr_correction_approved'
+  | 'ocr_correction_rejected'
+
+export interface Notification {
   id: string
-  type: 'pending_document' | 'approved' | 'rejected' | 'system'
+  type: NotificationType
   title: string
   message: string
   documentId?: string
@@ -17,95 +43,276 @@ interface Notification {
 interface NotificationContextType {
   notifications: Notification[]
   unreadCount: number
-  markAsRead: (id: string) => void
-  markAllAsRead: () => void
+  markAsRead: (id: string) => Promise<void>
+  markAllAsRead: () => Promise<void>
   loading: boolean
+  refreshNotifications: () => Promise<void>
 }
 
-const NotificationContext = createContext<NotificationContextType | undefined>(undefined)
+interface NotificationRow {
+  id: string
+  type: string
+  title: string
+  message: string
+  document_id: string | null
+  document_title: string | null
+  read: boolean
+  created_at: string
+}
 
-export function NotificationProvider({ children }: { children: ReactNode }) {
+const NotificationContext =
+  createContext<NotificationContextType | undefined>(
+    undefined,
+  )
+
+const ALLOWED_NOTIFICATION_TYPES: NotificationType[] = [
+  'pending_document',
+  'submitted',
+  'document_submitted',
+  'staff_login',
+  'login',
+  'resubmitted',
+  'document_resubmitted',
+  'approved',
+  'verified',
+  'rejected',
+  'returned',
+  'returned_for_correction',
+  'system',
+  'ocr_correction_pending',
+  'ocr_correction_approved',
+  'ocr_correction_rejected',
+]
+
+function normalizeNotificationType(
+  value: string,
+): NotificationType {
+  const normalized = value.trim().toLowerCase()
+
+  if (
+    ALLOWED_NOTIFICATION_TYPES.includes(
+      normalized as NotificationType,
+    )
+  ) {
+    return normalized as NotificationType
+  }
+
+  return 'system'
+}
+
+function mapNotification(
+  row: NotificationRow,
+): Notification {
+  return {
+    id: row.id,
+    type: normalizeNotificationType(row.type),
+    title: row.title,
+    message: row.message,
+    documentId: row.document_id ?? undefined,
+    documentTitle: row.document_title ?? undefined,
+    timestamp: new Date(row.created_at),
+    read: row.read,
+  }
+}
+
+export function NotificationProvider({
+  children,
+}: {
+  children: ReactNode
+}) {
   const { userProfile } = useAuthContext()
-  const [notifications, setNotifications] = useState<Notification[]>([])
+
+  const userId = userProfile?.uid
+
+  const [notifications, setNotifications] =
+    useState<Notification[]>([])
+
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    if (!userProfile) {
+  const loadNotifications = useCallback(async () => {
+    if (!userId) {
       setNotifications([])
       setLoading(false)
       return
     }
 
-    const deptId = (userProfile.department || 'general').toLowerCase().trim()
-    setLoading(true)
-
-    // Listen for pending documents in the admin's department
-    const q = query(
-      collection(db, 'documents'),
-      where('departmentId', '==', deptId),
-      where('tracking.status', '==', 'pending_review')
-    )
-
-    const unsub = onSnapshot(
-      q,
-      (snapshot) => {
-        const docs = snapshot.docs.map(doc => {
-          const data = doc.data()
-          const uploadedAt = data.uploadedAt?.toDate() || new Date()
-          
-          return {
-            id: doc.id,
-            type: 'pending_document' as const,
-            title: 'New Document Submitted',
-            message: `${data.uploadedBy || 'Staff'} submitted "${data.metadata?.title || data.fileName || 'Untitled'}" for review`,
-            documentId: doc.id,
-            documentTitle: data.metadata?.title || data.fileName || 'Untitled',
-            timestamp: uploadedAt,
-            read: false
-          }
+    try {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select(
+          `
+            id,
+            type,
+            title,
+            message,
+            document_id,
+            document_title,
+            read,
+            created_at
+          `,
+        )
+        .eq('user_id', userId)
+        .order('created_at', {
+          ascending: false,
         })
 
-        // Sort by timestamp (newest first)
-        docs.sort((a, b) => b.timestamp.getTime () - a.timestamp.getTime())
-
-        setNotifications(docs)
-        setLoading(false)
-      },
-      (error) => {
-        console.error('Error listening for notifications:', error)
-        setLoading(false)
+      if (error) {
+        throw error
       }
-    )
+
+      const mapped = (data ?? []).map(
+        (row) => mapNotification(row as NotificationRow),
+      )
+
+      setNotifications(mapped)
+    } catch (error) {
+      console.error(
+        '[NotificationContext] Failed to load notifications:',
+        error,
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [userId])
+
+  useEffect(() => {
+    if (!userId) {
+      setNotifications([])
+      setLoading(false)
+      return
+    }
+
+    let active = true
+
+    setNotifications([])
+    setLoading(true)
+
+    void loadNotifications()
+
+    const channel = supabase
+      .channel(`notifications-${userId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'notifications',
+          filter: `user_id=eq.${userId}`,
+        },
+        () => {
+          if (active) {
+            void loadNotifications()
+          }
+        },
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          console.info(
+            '[NotificationContext] Realtime connected',
+          )
+        }
+
+        if (status === 'CHANNEL_ERROR') {
+          console.error(
+            '[NotificationContext] Realtime channel error',
+          )
+        }
+      })
 
     return () => {
-      unsub()
+      active = false
+      void supabase.removeChannel(channel)
     }
-  }, [userProfile])
+  }, [userId, loadNotifications])
 
-  const markAsRead = (id: string) => {
-    setNotifications(prev => 
-      prev.map(notif => 
-        notif.id === id ? { ...notif, read: true } : notif
+  const markAsRead = async (id: string) => {
+    if (!userId) {
+      return
+    }
+
+    const previousNotifications = notifications
+
+    setNotifications((previous) =>
+      previous.map((notification) =>
+        notification.id === id
+          ? {
+              ...notification,
+              read: true,
+            }
+          : notification,
+      ),
+    )
+
+    const { error } = await supabase
+      .from('notifications')
+      .update({
+        read: true,
+      })
+      .eq('id', id)
+      .eq('user_id', userId)
+
+    if (error) {
+      console.error(
+        '[NotificationContext] Failed to mark notification as read:',
+        error,
       )
-    )
+
+      setNotifications(previousNotifications)
+    }
   }
 
-  const markAllAsRead = () => {
-    setNotifications(prev => 
-      prev.map(notif => ({ ...notif, read: true }))
+  const markAllAsRead = async () => {
+    if (!userId) {
+      return
+    }
+
+    const previousNotifications = notifications
+
+    setNotifications((previous) =>
+      previous.map((notification) => ({
+        ...notification,
+        read: true,
+      })),
     )
+
+    const { error } = await supabase
+      .from('notifications')
+      .update({
+        read: true,
+      })
+      .eq('user_id', userId)
+      .eq('read', false)
+
+    if (error) {
+      console.error(
+        '[NotificationContext] Failed to mark all notifications as read:',
+        error,
+      )
+
+      setNotifications(previousNotifications)
+    }
   }
 
-  const unreadCount = notifications.filter(n => !n.read).length
+  const refreshNotifications = async () => {
+    setLoading(true)
+    await loadNotifications()
+  }
+
+  const unreadCount = notifications.filter(
+    (notification) => !notification.read,
+  ).length
 
   return (
-    <NotificationContext.Provider value={{
-      notifications,
-      unreadCount,
-      markAsRead,
-      markAllAsRead,
-      loading
-    }}>
+    <NotificationContext.Provider
+      value={{
+        notifications,
+        unreadCount,
+        markAsRead,
+        markAllAsRead,
+        loading,
+        refreshNotifications,
+      }}
+    >
       {children}
     </NotificationContext.Provider>
   )
@@ -113,8 +320,12 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
 export function useNotifications() {
   const context = useContext(NotificationContext)
+
   if (context === undefined) {
-    throw new Error('useNotifications must be used within a NotificationProvider')
+    throw new Error(
+      'useNotifications must be used within a NotificationProvider',
+    )
   }
+
   return context
 }

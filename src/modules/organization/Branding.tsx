@@ -4,7 +4,7 @@ import SectionCard from '../../components/organization/SectionCard'
 import ColorPicker from '../../components/organization/ColorPicker'
 import ImageUploader from '../../components/organization/ImageUploader'
 import LogoUploader from '../../components/organization/LogoUploader'
-import type { BrandingData } from '../../pages/super-admin/Organization'
+import type { BrandingData } from '../../types/organization'
 
 interface BrandingProps {
   data: BrandingData

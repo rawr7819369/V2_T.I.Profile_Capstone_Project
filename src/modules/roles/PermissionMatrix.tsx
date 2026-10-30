@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { type ColumnDef, getCoreRowModel, useReactTable } from '@tanstack/react-table'
 import PermissionBadge from '../../components/roles/PermissionBadge'
-import type { PermissionDefinition, RoleRecord } from '../../pages/super-admin/RolesPermissions'
+import type { PermissionDefinition, RoleRecord } from '../../types/roles'
 
 interface PermissionMatrixProps {
   roles: RoleRecord[]
@@ -101,4 +101,3 @@ function renderCell(cell: ColumnDef<PermissionDefinition>['cell'], context: unkn
   }
   return cell ?? null
 }
-

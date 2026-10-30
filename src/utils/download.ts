@@ -1,77 +1,106 @@
-/**
- * Download utility functions for handling file downloads
- * Handles cross-origin URLs and ensures proper local download
- */
 
 /**
- * Download a file from a URL to local PC
- * @param url - The URL of the file to download
- * @param filename - The name to save the file as
- * @returns Promise that resolves when download is complete
+ * Secure document download utilities.
+ *
+ * The caller must supply a currently valid, authorized URL.
+ * These functions do not reuse or refresh expired signed URLs.
  */
-export async function downloadFile(url: string, filename: string): Promise<void> {
-  try {
-    // Fetch the file as a blob to handle cross-origin URLs
-    const response = await fetch(url)
-    if (!response.ok) {
-      throw new Error(`Failed to fetch file: ${response.statusText}`)
+
+export async function downloadFile(
+  url: string,
+  filename: string,
+): Promise<void> {
+  if (!url || !url.trim()) {
+    throw new Error('Document URL is missing.')
+  }
+
+  const response = await fetch(url, {
+    method: 'GET',
+    cache: 'no-store',
+  })
+
+  if (!response.ok) {
+    let message = `Download failed (HTTP ${response.status}).`
+
+    try {
+      const body = await response.json()
+
+      if (body?.code === 'InvalidJWT') {
+        message =
+          'The document access link has expired. Please try downloading again.'
+      } else if (
+        typeof body?.message === 'string' &&
+        body.message.trim()
+      ) {
+        message = body.message
+      }
+    } catch {
+      // Keep the HTTP error if the response is not JSON.
     }
-    
-    const blob = await response.blob()
-    
-    // Create a local object URL
-    const objectUrl = URL.createObjectURL(blob)
-    
-    // Create a temporary anchor element to trigger download
-    const link = document.createElement('a')
-    link.href = objectUrl
-    link.download = filename
-    link.style.display = 'none'
-    
-    // Append to document, click, and remove
-    document.body.appendChild(link)
+
+    throw new Error(message)
+  }
+
+  const blob = await response.blob()
+  const objectUrl = URL.createObjectURL(blob)
+
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = filename || 'document'
+  link.style.display = 'none'
+
+  document.body.appendChild(link)
+
+  try {
     link.click()
-    document.body.removeChild(link)
-    
-    // Clean up the object URL after a short delay
+  } finally {
+    link.remove()
+
     setTimeout(() => {
       URL.revokeObjectURL(objectUrl)
-    }, 100)
-  } catch (error) {
-    console.error('Download failed:', error)
-    throw error
+    }, 1000)
   }
 }
 
 /**
- * Download a file as a fallback using direct link
- * Use this when blob approach fails or for same-origin URLs
- * @param url - The URL of the file to download
- * @param filename - The name to save the file as
+ * Direct download for a valid URL.
+ *
+ * This is retained for compatibility with existing callers,
+ * but should not be used to retry an expired or denied URL.
  */
-export function downloadFileDirect(url: string, filename: string): void {
+export function downloadFileDirect(
+  url: string,
+  filename: string,
+): void {
+  if (!url || !url.trim()) {
+    throw new Error('Document URL is missing.')
+  }
+
   const link = document.createElement('a')
   link.href = url
-  link.download = filename
+  link.download = filename || 'document'
   link.target = '_blank'
+  link.rel = 'noopener noreferrer'
   link.style.display = 'none'
-  
+
   document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+
+  try {
+    link.click()
+  } finally {
+    link.remove()
+  }
 }
 
 /**
- * Download with automatic fallback
- * Tries blob approach first, falls back to direct download
- * @param url - The URL of the file to download
- * @param filename - The name to save the file as
+ * Download using a validated response.
+ *
+ * Do not retry a failed signed URL directly.
+ * The caller should request a new signed URL if needed.
  */
-export async function downloadFileWithFallback(url: string, filename: string): Promise<void> {
-  try {
-    await downloadFile(url, filename)
-  } catch (error) {
-    console.warn('Blob download failed, falling back to direct download:', error)
-    downloadFileDirect(url, filename)
-  }
+export async function downloadFileWithFallback(
+  url: string,
+  filename: string,
+): Promise<void> {
+  await downloadFile(url, filename)
 }

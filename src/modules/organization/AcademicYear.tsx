@@ -2,7 +2,7 @@ import { motion } from 'framer-motion'
 import { CalendarRange, CheckCircle2, PlusCircle, Archive, BadgeCheck } from 'lucide-react'
 import SettingsCard from '../../components/organization/SettingsCard'
 import SectionCard from '../../components/organization/SectionCard'
-import type { AcademicYearData } from '../../pages/super-admin/Organization'
+import type { AcademicYearData } from '../../types/organization'
 
 interface AcademicYearProps {
   data: AcademicYearData

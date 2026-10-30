@@ -1,5 +1,14 @@
 import { motion } from 'framer-motion'
-import { Code2, Cpu, Flame, Rocket, ScanSearch, Server, Sparkles, Workflow } from 'lucide-react'
+import {
+  Code2,
+  Cpu,
+  Database,
+  Rocket,
+  ScanSearch,
+  Server,
+  Sparkles,
+  Workflow,
+} from 'lucide-react'
 import SectionTitle from './SectionTitle'
 
 const stack = [
@@ -8,7 +17,7 @@ const stack = [
   { name: 'Vite', description: 'Fast local development and optimized builds', icon: Rocket },
   { name: 'Tailwind CSS', description: 'Elegant, responsive design system', icon: Sparkles },
   { name: 'Framer Motion', description: 'Fluid interactions and scroll reveal', icon: Workflow },
-  { name: 'Firebase', description: 'Scalable app services and real-time data', icon: Flame },
+  { name: 'Supabase', description: 'Authentication, database, storage, and real-time services', icon: Database },
   { name: 'Node.js', description: 'Secure backend services and integrations', icon: Server },
   { name: 'Tesseract.js', description: 'OCR extraction for document processing', icon: ScanSearch },
 ]

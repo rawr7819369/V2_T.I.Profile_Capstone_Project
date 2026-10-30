@@ -1,6 +1,18 @@
-import Tesseract from 'tesseract.js'
-import { processPDFWithOCR, pdfResultToOCRResult, extractAuthorFromText, extractPublicationDate, extractTitleFromText, generateDocumentSummary } from './pdfProcessor'
 
+import Tesseract from 'tesseract.js'
+
+import {
+  processPDFWithOCR,
+  pdfResultToOCRResult,
+  extractAuthorFromText,
+  extractPublicationDate,
+  extractTitleFromText,
+  generateDocumentSummary,
+} from './pdfProcessor'
+
+/**
+ * Standard OCR result used throughout T.I.Pro-File.
+ */
 export interface OCRResult {
   text: string
   confidence: number
@@ -10,150 +22,479 @@ export interface OCRResult {
   }>
 }
 
+/**
+ * Progress information for OCR processing.
+ * Progress ranges from 0 to 1.
+ */
 export interface OCRProgress {
   status: string
   progress: number
 }
 
+type OCRWord = OCRResult['words'][number]
+
 /**
- * Extract text from DOCX file
- * @param file - The DOCX file
- * @param onProgress - Optional callback for progress updates
+ * Ensure OCR confidence remains between 0 and 100.
  */
-async function extractTextFromDocx(file: File, onProgress?: (progress: OCRProgress) => void): Promise<OCRResult> {
-  if (onProgress) onProgress({ status: 'Reading DOCX file...', progress: 0.3 })
-  
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    
-    reader.onload = async (e) => {
-      try {
-        if (onProgress) onProgress({ status: 'Extracting text...', progress: 0.6 })
-        
-        const arrayBuffer = e.target?.result as ArrayBuffer
-        const text = await extractDocxText(arrayBuffer)
-        
-        if (onProgress) onProgress({ status: 'Complete', progress: 1 })
-        
-        // Split text into words for consistency with OCR results
-        const words = text.split(/\s+/).filter(w => w.length > 0).map(word => ({
-          text: word,
-          confidence: 100, // DOCX text extraction has 100% confidence since it's direct text
-        }))
-        
-        resolve({
-          text,
-          confidence: 100,
-          words,
-        })
-      } catch (error) {
-        console.error('DOCX extraction error:', error)
-        reject(error)
-      }
-    }
-    
-    reader.onerror = () => reject(new Error('Failed to read DOCX file'))
-    reader.readAsArrayBuffer(file)
+function normalizeConfidence(value: unknown): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value)
+  ) {
+    return 0
+  }
+
+  return Math.max(0, Math.min(100, value))
+}
+
+/**
+ * Ensure progress remains between 0 and 1.
+ */
+function normalizeProgress(value: unknown): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value)
+  ) {
+    return 0
+  }
+
+  return Math.max(0, Math.min(1, value))
+}
+
+/**
+ * Notify the interface about OCR progress.
+ */
+function reportProgress(
+  callback: ((progress: OCRProgress) => void) | undefined,
+  status: string,
+  progress: number,
+): void {
+  callback?.({
+    status,
+    progress: normalizeProgress(progress),
   })
 }
 
 /**
- * Simple DOCX text extraction using JSZip
- * This is a basic implementation that extracts text from the document.xml
+ * Convert extracted text into word records.
+ *
+ * Used when a text extraction method does not provide
+ * individual OCR word information.
  */
-async function extractDocxText(_arrayBuffer: ArrayBuffer): Promise<string> {
-  // For now, return a placeholder since we don't have a DOCX parsing library
-  // In production, you would use mammoth.js or similar library
-  // For this implementation, we'll return a message indicating DOCX support
-  console.log('DOCX text extraction - requires mammoth.js library for full support')
-  return '[DOCX file uploaded - Text extraction requires mammoth.js library. File will be available for admin review.]'
+function createWordsFromText(
+  text: string,
+  confidence: number,
+): OCRWord[] {
+  return text
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(word => ({
+      text: word,
+      confidence: normalizeConfidence(confidence),
+    }))
 }
 
 /**
- * Recognize text in an image file using Tesseract.js
- * @param file - The image file (PNG, JPEG, TIFF, BMP) or PDF file
- * @param onProgress - Optional callback for real-time progress updates (0–1)
+ * Read words from a Tesseract result.
+ *
+ * Supports word arrays and line-based word arrays.
+ * If word-level information is unavailable, it uses
+ * the recognized text to construct word records.
+ */
+function extractOCRWords(
+  data: unknown,
+  fallbackText: string,
+  fallbackConfidence: number,
+): OCRWord[] {
+  if (
+    !data ||
+    typeof data !== 'object'
+  ) {
+    return createWordsFromText(
+      fallbackText,
+      fallbackConfidence,
+    )
+  }
+
+  const record = data as Record<string, unknown>
+  const words: OCRWord[] = []
+
+  function appendWords(value: unknown): void {
+    if (!Array.isArray(value)) {
+      return
+    }
+
+    for (const item of value) {
+      if (
+        !item ||
+        typeof item !== 'object'
+      ) {
+        continue
+      }
+
+      const word = item as Record<string, unknown>
+
+      const text =
+        typeof word.text === 'string'
+          ? word.text.trim()
+          : ''
+
+      if (!text) {
+        continue
+      }
+
+      words.push({
+        text,
+        confidence:
+          typeof word.confidence === 'number'
+            ? normalizeConfidence(word.confidence)
+            : fallbackConfidence,
+      })
+    }
+  }
+
+  // Prefer direct word information when available.
+  appendWords(record.words)
+
+  // Some Tesseract versions provide words within lines.
+  if (!words.length && Array.isArray(record.lines)) {
+    for (const line of record.lines) {
+      if (
+        line &&
+        typeof line === 'object'
+      ) {
+        const lineRecord =
+          line as Record<string, unknown>
+
+        appendWords(lineRecord.words)
+      }
+    }
+  }
+
+  // Some versions nest words inside blocks and paragraphs.
+  if (!words.length && Array.isArray(record.blocks)) {
+    for (const block of record.blocks) {
+      if (
+        !block ||
+        typeof block !== 'object'
+      ) {
+        continue
+      }
+
+      const blockRecord =
+        block as Record<string, unknown>
+
+      if (!Array.isArray(blockRecord.paragraphs)) {
+        continue
+      }
+
+      for (const paragraph of blockRecord.paragraphs) {
+        if (
+          !paragraph ||
+          typeof paragraph !== 'object'
+        ) {
+          continue
+        }
+
+        const paragraphRecord =
+          paragraph as Record<string, unknown>
+
+        if (!Array.isArray(paragraphRecord.lines)) {
+          continue
+        }
+
+        for (const line of paragraphRecord.lines) {
+          if (
+            line &&
+            typeof line === 'object'
+          ) {
+            const lineRecord =
+              line as Record<string, unknown>
+
+            appendWords(lineRecord.words)
+          }
+        }
+      }
+    }
+  }
+
+  return words.length
+    ? words
+    : createWordsFromText(
+        fallbackText,
+        fallbackConfidence,
+      )
+}
+
+/**
+ * DOCX text extraction placeholder.
+ *
+ * The current project does not have a DOCX parsing
+ * implementation. Do not pretend that document text
+ * was extracted successfully.
+ */
+async function extractDocxText(
+  _arrayBuffer: ArrayBuffer,
+): Promise<string> {
+  throw new Error(
+    'DOCX text extraction is not yet supported. Please upload a PDF, JPG, JPEG, or PNG file.',
+  )
+}
+
+/**
+ * Process a DOCX file.
+ */
+async function extractTextFromDocx(
+  file: File,
+  onProgress?: (progress: OCRProgress) => void,
+): Promise<OCRResult> {
+  reportProgress(
+    onProgress,
+    'Reading DOCX document...',
+    0.3,
+  )
+
+  const arrayBuffer = await file.arrayBuffer()
+
+  reportProgress(
+    onProgress,
+    'Extracting DOCX text...',
+    0.6,
+  )
+
+  const text = await extractDocxText(arrayBuffer)
+
+  reportProgress(
+    onProgress,
+    'Complete',
+    1,
+  )
+
+  return {
+    text,
+    confidence: 100,
+    words: createWordsFromText(text, 100),
+  }
+}
+
+/**
+ * Recognize text from a supported document.
+ *
+ * PDF:
+ *   Uses pdfProcessor.ts.
+ *   The PDF processor first attempts embedded text
+ *   extraction, then uses image OCR when necessary.
+ *
+ * Images:
+ *   Uses Tesseract.js.
+ *
+ * DOCX:
+ *   Reports unsupported extraction until a DOCX
+ *   parser is implemented.
  */
 export async function recognizeImage(
   file: File,
-  onProgress?: (progress: OCRProgress) => void
+  onProgress?: (progress: OCRProgress) => void,
 ): Promise<OCRResult> {
-  console.log('Starting text extraction for file:', file.name, 'Type:', file.type, 'Size:', file.size)
-  
-  // Handle DOCX files separately
-  if (file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-    return extractTextFromDocx(file, onProgress)
-  }
-  
-  // Handle PDF files with PDF.js + Tesseract
-  if (file.type === 'application/pdf') {
-    console.log('Processing PDF file with OCR...')
-    const pdfResult = await processPDFWithOCR(file, onProgress)
-    return pdfResultToOCRResult(pdfResult)
-  }
-  
-  // Use Tesseract for images only
-  try {
-    const result = await Tesseract.recognize(file, 'eng', {
-      logger: (info) => {
-        console.log('OCR Progress:', info.status, info.progress)
-        if (onProgress && info.status) {
-          onProgress({
-            status: info.status,
-            progress: typeof info.progress === 'number' ? info.progress : 0,
-          })
-        }
-      },
-    })
+  console.log(
+    'Starting document text extraction:',
+    {
+      name: file.name,
+      type: file.type,
+      size: file.size,
+    },
+  )
 
-    console.log('OCR completed successfully. Confidence:', result.data.confidence)
-    console.log('Result structure:', Object.keys(result.data))
-    
-    // Extract words from the result structure using Tesseract.js v7 API
-    const words: Array<{ text: string; confidence: number }> = []
-    const data = result.data as any
-    
-    // Try different possible structures based on Tesseract.js version
-    if (data.lines) {
-      data.lines.forEach((line: any) => {
-        if (line.words) {
-          line.words.forEach((word: any) => {
-            words.push({
-              text: word.text || '',
-              confidence: word.confidence || 0,
-            })
-          })
-        }
-      })
-    } else if (data.words) {
-      // Direct words array
-      data.words.forEach((word: any) => {
-        words.push({
-          text: word.text || '',
-          confidence: word.confidence || 0,
-        })
-      })
-    }
-    
+  const fileName = file.name.toLowerCase()
+
+  const isPDF =
+    file.type === 'application/pdf' ||
+    fileName.endsWith('.pdf')
+
+  const isDOCX =
+    file.type ===
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    fileName.endsWith('.docx')
+
+  /**
+   * PDF processing
+   */
+  if (isPDF) {
+    reportProgress(
+      onProgress,
+      'Preparing PDF extraction...',
+      0.02,
+    )
+
+    const pdfResult = await processPDFWithOCR(
+      file,
+      onProgress,
+    )
+
+    const result = pdfResultToOCRResult(pdfResult)
+
+    // DEBUG: Display the complete text extracted from the PDF.
+    console.log('========== COMPLETE PDF OCR TEXT ==========')
+    console.log(result.text)
+    console.log('========== END PDF OCR TEXT ==========')
+
+    console.log(
+      'PDF extraction completed:',
+      {
+        pages: pdfResult.totalPages,
+        confidence: result.confidence,
+        textLength: result.text.length,
+      },
+    )
+
     return {
-      text: data.text || '',
-      confidence: data.confidence || 0,
+      text: result.text,
+      confidence: normalizeConfidence(
+        result.confidence,
+      ),
+      words: result.words,
+    }
+  }
+
+  /**
+   * DOCX processing
+   */
+  if (isDOCX) {
+    return extractTextFromDocx(
+      file,
+      onProgress,
+    )
+  }
+
+  /**
+   * Image OCR
+   */
+  const supportedImageTypes = [
+    'image/png',
+    'image/jpeg',
+    'image/jpg',
+    'image/bmp',
+    'image/tiff',
+    'image/webp',
+  ]
+
+  const supportedImageExtensions =
+    /\.(png|jpe?g|bmp|tiff?|webp)$/i
+
+  const isSupportedImage =
+    supportedImageTypes.includes(
+      file.type.toLowerCase(),
+    ) ||
+    supportedImageExtensions.test(file.name)
+
+  if (!isSupportedImage) {
+    throw new Error(
+      'Unsupported file format. Please upload a PDF, JPG, JPEG, or PNG image.',
+    )
+  }
+
+  try {
+    reportProgress(
+      onProgress,
+      'Initializing image OCR...',
+      0.02,
+    )
+
+    const result = await Tesseract.recognize(
+      file,
+      'eng',
+      {
+        logger: info => {
+          if (!info.status) {
+            return
+          }
+
+          reportProgress(
+            onProgress,
+            info.status,
+            typeof info.progress === 'number'
+              ? info.progress
+              : 0,
+          )
+        },
+      },
+    )
+
+    const data = result.data
+
+    const text =
+      typeof data.text === 'string'
+        ? data.text
+        : ''
+
+    const confidence = normalizeConfidence(
+      data.confidence,
+    )
+
+    const words = extractOCRWords(
+      data,
+      text,
+      confidence,
+    )
+
+    console.log(
+      'Image OCR completed:',
+      {
+        confidence,
+        textLength: text.length,
+        wordCount: words.length,
+      },
+    )
+
+    reportProgress(
+      onProgress,
+      'Complete',
+      1,
+    )
+
+    return {
+      text,
+      confidence,
       words,
     }
   } catch (error) {
-    console.error('OCR Error details:', error)
+    console.error(
+      'Image OCR failed:',
+      error,
+    )
+
     throw error
   }
 }
 
 /**
- * Get a human-readable confidence label
+ * Convert confidence percentage into a label.
  */
-export function getConfidenceLabel(confidence: number): 'high' | 'medium' | 'low' {
-  if (confidence >= 85) return 'high'
-  if (confidence >= 65) return 'medium'
+export function getConfidenceLabel(
+  confidence: number,
+): 'high' | 'medium' | 'low' {
+  const normalized = normalizeConfidence(
+    confidence,
+  )
+
+  if (normalized >= 85) {
+    return 'high'
+  }
+
+  if (normalized >= 65) {
+    return 'medium'
+  }
+
   return 'low'
 }
 
-// Export PDF extraction functions
-export { extractAuthorFromText, extractPublicationDate, extractTitleFromText, generateDocumentSummary }
+/**
+ * Preserve existing public exports used by
+ * documentClassifier.ts and other modules.
+ */
+export {
+  extractAuthorFromText,
+  extractPublicationDate,
+  extractTitleFromText,
+  generateDocumentSummary,
+}

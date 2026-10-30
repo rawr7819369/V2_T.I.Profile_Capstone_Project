@@ -1,285 +1,541 @@
+
 import { motion } from 'framer-motion'
-import { type LucideIcon, AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Clock3, Cloud, FileText, LayoutDashboard, LogOut, Search, ShieldCheck, Sparkles, Star, Trash2, Users } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import {
+  type LucideIcon,
+  Building2,
+  ClipboardList,
+  FileCheck2,
+  FileText,
+  FolderOpen,
+  LayoutDashboard,
+  LogOut,
+  ScanLine,
+  Search,
+  Trash2,
+  Upload,
+  Users,
+} from 'lucide-react'
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+
 import { useAuth } from '../../hooks/useAuth'
 import logo from '../../assets/logos/logo.png'
+import {
+  getAdminSidebarHovered,
+  setAdminSidebarHovered,
+} from '../../utils/adminSidebarHoverState'
+
+// Retain pointer location across Sidebar remounts during route changes.
+let lastPointerPosition: { x: number; y: number } | null = null
 
 interface SidebarNavItem {
   label: string
   icon: LucideIcon
-  path?: string
-  children?: Array<{ label: string; path: string }>
+  path: string
 }
 
-interface SidebarNavSection {
-  title: string
-  items: SidebarNavItem[]
-}
-
-const navSections: SidebarNavSection[] = [
+const navItems: SidebarNavItem[] = [
   {
-    title: 'Workspace',
-    items: [
-      { label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
-      { label: 'Document Management', icon: FileText, path: '/document-management' },
-      {
-        label: 'OCR Center',
-        icon: Sparkles,
-        path: '/ocr-center',
-        children: [
-          { label: 'Upload & Scan', path: '/ocr-center/upload' },
-          { label: 'Queue & Viewer', path: '/ocr-center/queue' },
-          { label: 'Search', path: '/ocr-center/search' },
-          { label: 'History', path: '/ocr-center/history' },
-        ],
-      },
-      { label: 'Smart Search', icon: Search, path: '/smart-search' },
-    ],
+    label: 'Dashboard',
+    icon: LayoutDashboard,
+    path: '/admin',
   },
   {
-    title: 'Quick Access',
-    items: [
-      { label: 'Shared with me', icon: Users, path: '/library/shared' },
-      { label: 'Recent', icon: Clock3, path: '/library/recent' },
-      { label: 'Starred', icon: Star, path: '/library/starred' },
-      { label: 'Spam', icon: AlertTriangle, path: '/library/spam' },
-      { label: 'Trash', icon: Trash2, path: '/library/trash' },
-    ],
+    label: 'Document Management',
+    icon: FileText,
+    path: '/admin/documents',
   },
   {
-    title: 'Account',
-    items: [
-      { label: 'Department Settings', icon: ShieldCheck, path: '/department-settings' },
-      { label: 'Storage • 84 GB used', icon: Cloud, path: '/storage' },
-      { label: 'Logout', icon: LogOut },
-    ],
+    label: 'Upload Document',
+    icon: Upload,
+    path: '/admin/upload',
+  },
+  {
+    label: 'Scanned Document',
+    icon: ScanLine,
+    path: '/admin/scanned',
+  },
+  {
+    label: 'OCR Document Review',
+    icon: FileCheck2,
+    path: '/admin/ocr',
+  },
+  {
+    label: 'Smart Search',
+    icon: Search,
+    path: '/admin/search',
+  },
+  {
+    label: 'Folder Management',
+    icon: FolderOpen,
+    path: '/admin/folders',
+  },
+  {
+    label: 'Trash',
+    icon: Trash2,
+    path: '/admin/trash',
+  },
+  {
+    label: 'User Management',
+    icon: Users,
+    path: '/admin/users',
+  },
+  {
+    label: 'Audit Log',
+    icon: ClipboardList,
+    path: '/admin/audit',
   },
 ]
 
 interface SidebarProps {
-  collapsed: boolean
-  onToggleCollapse: () => void
   mobile?: boolean
   isDark?: boolean
+  expanded?: boolean
+  onExpandedChange?: (expanded: boolean) => void
 }
 
-export default function Sidebar({ collapsed, onToggleCollapse, mobile = false, isDark = false }: SidebarProps) {
+export default function Sidebar({
+  mobile = false,
+  isDark = false,
+  expanded: controlledExpanded,
+  onExpandedChange,
+}: SidebarProps) {
   const navigate = useNavigate()
   const location = useLocation()
-  const { signOut } = useAuth()
-  const [ocrOpen, setOcrOpen] = useState(() => location.pathname.startsWith('/ocr-center'))
 
-  useEffect(() => {
-    setOcrOpen(location.pathname.startsWith('/ocr-center'))
-  }, [location.pathname])
+  const { signOut, userProfile } = useAuth()
 
-  const isActive = (path: string | undefined, label?: string) => {
-    if (!path) return false
+  const sidebarRef = useRef<HTMLElement | null>(null)
 
-    if (label === 'Smart Search') {
-      return location.pathname === '/smart-search'
+  const [hovered, setHovered] = useState(
+    () => getAdminSidebarHovered()
+  )
+
+  // Department assigned to the logged-in Admin in Supabase.
+  const departmentName =
+    userProfile?.department?.trim() || 'No Department Assigned'
+
+  const updateHover = useCallback(
+    (inside: boolean) => {
+      if (mobile) return
+
+      setAdminSidebarHovered(inside)
+      setHovered(inside)
+      onExpandedChange?.(inside)
+    },
+    [mobile, onExpandedChange]
+  )
+
+  useLayoutEffect(() => {
+    if (mobile) return
+
+    const checkPointer = () => {
+      const element = sidebarRef.current
+
+      if (!element || !lastPointerPosition) return
+
+      const rect = element.getBoundingClientRect()
+      const { x, y } = lastPointerPosition
+
+      const effectiveRight = getAdminSidebarHovered()
+        ? Math.max(rect.right, rect.left + 288)
+        : rect.right
+
+      updateHover(
+        x >= rect.left &&
+          x < effectiveRight &&
+          y >= rect.top &&
+          y < rect.bottom
+      )
     }
 
-    if (label === 'Shared with me') {
-      return location.pathname === '/library/shared'
+    checkPointer()
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse') return
+
+      lastPointerPosition = {
+        x: event.clientX,
+        y: event.clientY,
+      }
+
+      checkPointer()
     }
 
-    if (label === 'Recent') {
-      return location.pathname === '/library/recent'
+    document.addEventListener(
+      'pointermove',
+      onPointerMove,
+      { passive: true }
+    )
+
+    return () => {
+      document.removeEventListener(
+        'pointermove',
+        onPointerMove
+      )
+    }
+  }, [mobile, updateHover])
+
+  const expanded =
+    controlledExpanded ?? (mobile || hovered)
+
+  const isActive = (path: string) => {
+    if (path === '/admin') {
+      return location.pathname === '/admin'
     }
 
-    if (label === 'Starred') {
-      return location.pathname === '/library/starred'
-    }
-
-    if (label === 'Spam') {
-      return location.pathname === '/library/spam'
-    }
-
-    if (label === 'Trash') {
-      return location.pathname === '/library/trash'
-    }
-
-    if (label?.includes('Storage')) {
-      return location.pathname === '/storage'
-    }
-
-    if (label === 'Department Settings') {
-      return location.pathname === '/department-settings'
-    }
-
-    return location.pathname === path || (path === '/ocr-center' && location.pathname.startsWith('/ocr-center'))
+    return (
+      location.pathname === path ||
+      location.pathname.startsWith(`${path}/`)
+    )
   }
 
-  const handleNavigate = async (label: string) => {
-    if (label === 'Dashboard') {
-      navigate('/dashboard')
-      return
-    }
+  const handleNavigate = (path: string) => {
+    navigate(path)
+  }
 
-    if (label === 'Profile') {
-      navigate('/profile')
-      return
-    }
-
-    if (label === 'Document Management') {
-      navigate('/document-management')
-      return
-    }
-
-    if (label === 'OCR Center') {
-      navigate('/ocr-center')
-      return
-    }
-
-    if (label === 'Smart Search') {
-      navigate('/smart-search')
-      return
-    }
-
-    if (label === 'Shared with me') {
-      navigate('/library/shared')
-      return
-    }
-
-    if (label === 'Recent') {
-      navigate('/library/recent')
-      return
-    }
-
-    if (label === 'Starred') {
-      navigate('/library/starred')
-      return
-    }
-
-    if (label === 'Spam') {
-      navigate('/library/spam')
-      return
-    }
-
-    if (label === 'Trash') {
-      navigate('/library/trash')
-      return
-    }
-
-    if (label?.includes('Storage')) {
-      navigate('/storage')
-      return
-    }
-
-    if (label === 'Department Settings') {
-      navigate('/department-settings')
-      return
-    }
-
-    if (label === 'Logout') {
+  const handleLogout = async () => {
+    try {
       await signOut()
-      navigate('/login')
-      return
+    } catch (error) {
+      console.error('Error signing out:', error)
+    } finally {
+      navigate('/login', { replace: true })
     }
   }
+
+  const handleMouseEnter = () => {
+    if (mobile) return
+    updateHover(true)
+  }
+
+  const handleMouseLeave = () => {
+    if (mobile) return
+    updateHover(false)
+  }
+
+  const sidebarWidth = mobile
+    ? '100%'
+    : expanded
+      ? 288
+      : 80
+
+  const smoothTransition = {
+    duration: 0.35,
+    ease: [0.22, 1, 0.36, 1],
+  } as const
+
+  const itemBaseClass = `
+    group relative flex h-11 w-full items-center
+    rounded-xl text-left transition-colors duration-300
+  `
+
+  const itemSpacingClass = expanded
+    ? 'justify-start px-3'
+    : 'justify-center px-0'
+
+  const inactiveClass = isDark
+    ? 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+    : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
+
+  const activeClass = isDark
+    ? 'bg-slate-700/80 text-white shadow-sm'
+    : 'bg-white/80 text-slate-900 shadow-sm'
+
+  const iconPositionClass = expanded
+    ? 'relative'
+    : `
+      absolute left-1/2 top-1/2
+      -translate-x-1/2 -translate-y-1/2
+    `
 
   return (
     <motion.aside
-      initial={mobile ? { x: -24, opacity: 0 } : false}
-      animate={mobile ? { x: 0, opacity: 1 } : {} }
-      className={`flex h-full flex-col border-r ${isDark ? 'border-slate-700 bg-[linear-gradient(135deg,_#111827_0%,_#1f2937_45%,_#0f172a_100%)] text-slate-100' : 'border-slate-300/80 bg-[linear-gradient(135deg,_#fdf8ed_0%,_#f7efe2_45%,_#efe7d8_100%)] text-slate-900'} ${collapsed ? 'w-20' : 'w-72'} ${mobile ? 'w-full' : ''}`}
+      ref={sidebarRef}
+      initial={
+        mobile
+          ? {
+              x: -24,
+              opacity: 0,
+            }
+          : false
+      }
+      animate={{
+        x: 0,
+        opacity: 1,
+        width: sidebarWidth,
+      }}
+      transition={smoothTransition}
+      onMouseMove={(event) => {
+        lastPointerPosition = {
+          x: event.clientX,
+          y: event.clientY,
+        }
+      }}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      className={`
+        ${
+          mobile
+            ? 'fixed inset-y-0 left-0 z-[70] w-full'
+            : 'fixed left-0 top-0 z-50 hidden lg:flex'
+        }
+        h-screen shrink-0 flex-col overflow-hidden border-r
+        ${
+          isDark
+            ? `
+              border-slate-700
+              bg-[linear-gradient(135deg,_#111827_0%,_#1f2937_45%,_#0f172a_100%)]
+              text-slate-100
+            `
+            : `
+              border-slate-300/80
+              bg-[linear-gradient(135deg,_#fdf8ed_0%,_#f7efe2_45%,_#efe7d8_100%)]
+              text-slate-900
+            `
+        }
+      `}
     >
-      <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-4">
-        <div className="flex items-center gap-3">
-          <div className="rounded-2xl bg-yellow-400/20 p-2 shadow-sm">
-            <img src={logo} alt="T.I.Pro-File logo" className="h-6 w-6 rounded-xl object-contain" />
+      {/* HEADER */}
+      <div
+        className={`
+          flex h-20 w-full shrink-0 items-center border-b
+          ${isDark ? 'border-slate-700' : 'border-slate-300/70'}
+          ${expanded ? 'justify-start px-5' : 'justify-center px-0'}
+        `}
+      >
+        <motion.div
+          initial={false}
+          animate={{
+            scale: expanded ? 1 : 0.9,
+          }}
+          transition={smoothTransition}
+          className="
+            flex h-11 w-11 shrink-0
+            items-center justify-center
+          "
+        >
+          <img
+            src={logo}
+            alt="T.I.Pro-File"
+            className="h-11 w-11 object-contain"
+          />
+        </motion.div>
+
+        <motion.div
+          initial={false}
+          animate={{
+            width: expanded ? 'auto' : 0,
+            opacity: expanded ? 1 : 0,
+            marginLeft: expanded ? 12 : 0,
+          }}
+          transition={smoothTransition}
+          className="overflow-hidden whitespace-nowrap"
+        >
+          <div>
+            <p
+              className={`text-sm font-bold ${
+                isDark ? 'text-white' : 'text-slate-900'
+              }`}
+            >
+              T.I.Pro-File
+            </p>
+
+            <p
+              className={`text-[10px] font-medium ${
+                isDark ? 'text-slate-400' : 'text-slate-500'
+              }`}
+            >
+              Department Admin
+            </p>
           </div>
-          {!collapsed && (
-            <div>
-              <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>T.I.Pro-File</p>
-              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Admin Workspace</p>
-            </div>
-          )}
-        </div>
-        {!mobile && (
-          <button
-            type="button"
-            aria-label="Collapse sidebar"
-            className={`rounded-full border ${isDark ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
-            onClick={onToggleCollapse}
-          >
-            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-          </button>
-        )}
+        </motion.div>
       </div>
 
-      <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-4" aria-label="Admin sidebar">
-        {navSections.map((section) => (
-          <div key={section.title} className="space-y-1">
-            {!collapsed && (
-              <div className={`px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.24em] ${isDark ? 'text-slate-500' : 'text-slate-500'}`}>
-                {section.title}
-              </div>
-            )}
+      {/* NAVIGATION */}
+      <nav
+        className={`
+          flex min-h-0 flex-1 flex-col
+          overflow-y-auto overflow-x-hidden py-4
+          ${expanded ? 'px-3' : 'px-0'}
+        `}
+        aria-label="Admin sidebar"
+      >
+        <div className="w-full space-y-1">
+          {navItems.map((item) => {
+            const active = isActive(item.path)
+            const Icon = item.icon
 
-            {section.items.map((item) => {
-              const active = isActive(item.path, item.label)
-              if (item.label === 'OCR Center' && item.children) {
-                return (
-                  <div key={item.label}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOcrOpen((value) => !value)
-                        navigate('/ocr-center')
-                      }}
-                      className={`flex w-full items-center justify-between gap-3 rounded-2xl px-3 py-3 text-left text-sm font-medium transition ${active ? 'bg-yellow-400 text-slate-950 shadow-sm' : isDark ? 'text-slate-300 hover:bg-slate-800 hover:text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
-                    >
-                      <span className="flex items-center gap-3">
-                        <item.icon className="h-4 w-4" />
-                        {!collapsed && <span>{item.label}</span>}
-                      </span>
-                      {!collapsed && <ChevronDown className={`h-4 w-4 transition ${ocrOpen ? 'rotate-180' : ''}`} />}
-                    </button>
-
-                    {!collapsed && ocrOpen && (
-                      <div className="mt-1 space-y-1 pl-8">
-                        {item.children.map((child) => (
-                          <button
-                            key={child.path}
-                            type="button"
-                            onClick={() => navigate(child.path)}
-                            className={`flex w-full items-center rounded-xl px-3 py-2 text-left text-sm transition ${location.pathname === child.path ? 'bg-yellow-100 text-slate-900' : isDark ? 'text-slate-300 hover:bg-slate-800 hover:text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
-                          >
-                            {child.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )
-              }
-
-              const Icon = item.icon
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => handleNavigate(item.label)}
-                  className={`flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-medium transition ${active ? 'bg-yellow-400 text-slate-950 shadow-sm' : isDark ? 'text-slate-300 hover:bg-slate-800 hover:text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
+            return (
+              <button
+                key={item.path}
+                type="button"
+                onClick={() => handleNavigate(item.path)}
+                aria-label={item.label}
+                aria-current={active ? 'page' : undefined}
+                title={expanded ? undefined : item.label}
+                className={`
+                  ${itemBaseClass}
+                  ${itemSpacingClass}
+                  ${active ? activeClass : inactiveClass}
+                `}
+              >
+                <span
+                  className={`
+                    flex h-5 w-5 shrink-0
+                    items-center justify-center
+                    ${iconPositionClass}
+                  `}
                 >
-                  <Icon className="h-4 w-4" />
-                  {!collapsed && <span>{item.label}</span>}
-                </button>
-              )
-            })}
-          </div>
-        ))}
+                  <Icon
+                    className={`
+                      h-5 w-5
+                      ${
+                        active
+                          ? isDark
+                            ? 'text-white'
+                            : 'text-slate-900'
+                          : isDark
+                            ? 'text-slate-400 group-hover:text-white'
+                            : 'text-slate-500 group-hover:text-slate-900'
+                      }
+                    `}
+                  />
+                </span>
+
+                <motion.span
+                  initial={false}
+                  animate={{
+                    width: expanded ? 'auto' : 0,
+                    opacity: expanded ? 1 : 0,
+                    marginLeft: expanded ? 12 : 0,
+                  }}
+                  transition={smoothTransition}
+                  className={`
+                    min-w-0 overflow-hidden whitespace-nowrap
+                    text-sm font-medium
+                    ${expanded ? 'flex-1' : 'flex-none'}
+                  `}
+                >
+                  {item.label}
+                </motion.span>
+              </button>
+            )
+          })}
+        </div>
       </nav>
 
-      <div className="border-t border-slate-200/80 p-4">
-        <div className={`rounded-2xl border p-3 ${isDark ? 'border-slate-700 bg-slate-800/80' : 'border-slate-200 bg-slate-50/80'}`}>
-          <p className={`text-xs uppercase tracking-[0.2em] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Department scope</p>
-          <p className={`mt-1 text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-slate-800'}`}>Registrar Office</p>
-          {!collapsed && <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Restricted to department-level actions only.</p>}
+      {/* FOOTER: ASSIGNED DEPARTMENT AND LOGOUT */}
+      <div
+        className={`
+          w-full shrink-0 border-t p-3
+          ${isDark ? 'border-slate-700' : 'border-slate-300/70'}
+        `}
+      >
+        {/* Assigned Department */}
+        <div
+          title={departmentName}
+          className={`
+            flex min-h-12 w-full items-center rounded-xl
+            ${expanded ? 'justify-start px-3' : 'justify-center'}
+            ${
+              isDark
+                ? 'bg-slate-800/50'
+                : 'bg-white/40'
+            }
+          `}
+        >
+          <Building2
+            className={`
+              h-5 w-5 shrink-0
+              ${isDark ? 'text-slate-300' : 'text-slate-600'}
+            `}
+          />
+
+          <motion.div
+            initial={false}
+            animate={{
+              width: expanded ? 'auto' : 0,
+              opacity: expanded ? 1 : 0,
+              marginLeft: expanded ? 12 : 0,
+            }}
+            transition={smoothTransition}
+            className="min-w-0 flex-1 overflow-hidden"
+          >
+            <p
+              className={`text-[10px] font-medium ${
+                isDark ? 'text-slate-400' : 'text-slate-500'
+              }`}
+            >
+              Assigned Department
+            </p>
+
+            <p
+              className={`
+                truncate text-xs font-semibold
+                ${isDark ? 'text-slate-100' : 'text-slate-900'}
+              `}
+            >
+              {departmentName}
+            </p>
+          </motion.div>
         </div>
+
+        {/* Divider */}
+        <div
+          className={`
+            my-3 border-t
+            ${isDark ? 'border-slate-700' : 'border-slate-300/70'}
+          `}
+        />
+
+        {/* Logout */}
+        <button
+          type="button"
+          onClick={() => void handleLogout()}
+          aria-label="Logout"
+          title={expanded ? undefined : 'Logout'}
+          className={`
+            ${itemBaseClass}
+            ${itemSpacingClass}
+            ${
+              isDark
+                ? 'text-red-400 hover:bg-red-950/40 hover:text-red-300'
+                : 'text-red-600 hover:bg-red-50 hover:text-red-700'
+            }
+          `}
+        >
+          <span
+            className={`
+              flex h-5 w-5 shrink-0
+              items-center justify-center
+              ${iconPositionClass}
+            `}
+          >
+            <LogOut className="h-5 w-5" />
+          </span>
+
+          <motion.span
+            initial={false}
+            animate={{
+              width: expanded ? 'auto' : 0,
+              opacity: expanded ? 1 : 0,
+              marginLeft: expanded ? 12 : 0,
+            }}
+            transition={smoothTransition}
+            className="
+              overflow-hidden whitespace-nowrap
+              text-sm font-semibold
+            "
+          >
+            Logout
+          </motion.span>
+        </button>
       </div>
     </motion.aside>
   )
