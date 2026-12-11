@@ -1,8 +1,9 @@
-﻿import { useState, useCallback } from 'react'
+﻿import { useState, useCallback, useRef } from 'react'
 import {
   FileCheck2,
   Loader2,
   ScanLine,
+  X,
 } from 'lucide-react'
 
 import OCRUploadZone from '../../components/ocr/OCRUploadZone'
@@ -47,6 +48,8 @@ interface FileOCRState {
 
   result: OCRResult | null
 
+  ocrActive?: boolean
+
   classification: any | null
 
   error: string | null
@@ -90,6 +93,13 @@ export default function UploadAndScanCenter({
     fileStates,
     setFileStates,
   ] = useState<FileOCRState[]>([])
+  const ocrControllers = useRef(
+    new Map<File, AbortController>(),
+  )
+
+  const cancelOCR = useCallback((file: File) => {
+    ocrControllers.current.get(file)?.abort()
+  }, [])
 
   /*
    * ==========================================================
@@ -150,6 +160,8 @@ export default function UploadAndScanCenter({
 
             result: null,
 
+            ocrActive: false,
+
             classification: null,
 
             error: null,
@@ -199,6 +211,9 @@ export default function UploadAndScanCenter({
               status:
                 'processing',
 
+              ocrActive:
+                isOCRSupported,
+
               progress: {
                 status: 'Processing document...',
                 progress: 0.05,
@@ -208,6 +223,7 @@ export default function UploadAndScanCenter({
 
           let storagePath: string | null = null
           let documentCreated = false
+          const controller = new AbortController()
 
           try {
             console.log(
@@ -233,6 +249,8 @@ export default function UploadAndScanCenter({
             let ocrProcessed =
               false
 
+            let ocrResult: OCRResult | null = null
+
             let classification:
               any = null
 
@@ -244,6 +262,8 @@ export default function UploadAndScanCenter({
             if (
               isOCRSupported
             ) {
+              ocrControllers.current.set(file, controller)
+
               try {
                 updateFileState(
                   idx,
@@ -269,7 +289,7 @@ export default function UploadAndScanCenter({
                           progress:
                             {
                               status:
-                                'Processing OCR...',
+                                progress.status,
                               progress:
                                 0.7 +
                                 progress.progress *
@@ -278,7 +298,10 @@ export default function UploadAndScanCenter({
                         },
                       )
                     },
+                    { signal: controller.signal },
                   )
+
+                ocrResult = result
 
                 console.log(
                   'OCR completed for:',
@@ -289,6 +312,23 @@ export default function UploadAndScanCenter({
 
                 extractedText =
                   result.text
+
+                if (result.cancelled) {
+                  updateFileState(idx, {
+                    status: 'error',
+                    result,
+                    error: `OCR cancelled after ${result.pagesProcessed ?? 0} of ${result.totalPages ?? 0} pages. The document was not uploaded.`,
+                    progress: {
+                      status: 'OCR Cancelled',
+                      progress:
+                        result.totalPages
+                          ? (result.pagesProcessed ?? 0) /
+                            result.totalPages
+                          : 0,
+                    },
+                  })
+                  continue
+                }
 
                 ocrConfidence =
                   typeof result.confidence ===
@@ -329,6 +369,13 @@ export default function UploadAndScanCenter({
               } catch (
                 ocrError
               ) {
+                if (
+                  ocrError instanceof Error &&
+                  ocrError.name === 'AbortError'
+                ) {
+                  throw ocrError
+                }
+
                 console.error(
                   'OCR Error for file:',
                   file.name,
@@ -346,6 +393,11 @@ export default function UploadAndScanCenter({
 
                 classification =
                   null
+              } finally {
+                ocrControllers.current.delete(file)
+                updateFileState(idx, {
+                  ocrActive: false,
+                })
               }
             } else if (
               isDocument
@@ -631,17 +683,7 @@ export default function UploadAndScanCenter({
                   'done',
 
                 result:
-                  ocrProcessed
-                    ? {
-                        text:
-                          extractedText,
-
-                        confidence:
-                          ocrConfidence,
-
-                        words: [],
-                      }
-                    : null,
+                  ocrProcessed ? ocrResult : null,
 
                 classification,
 
@@ -650,8 +692,9 @@ export default function UploadAndScanCenter({
                 fileHash: duplicateCheck.fileHash,
 
                 progress: {
-                  status:
-                    'Complete',
+                  status: ocrResult?.failedPages?.length
+                    ? `Complete with ${ocrResult.failedPages.length} page(s) needing review`
+                    : 'Complete',
                   progress: 1,
                 },
               },
@@ -698,6 +741,8 @@ export default function UploadAndScanCenter({
                 )
               }
             }
+          } finally {
+            ocrControllers.current.delete(file)
           }
         }
       },
@@ -907,19 +952,44 @@ export default function UploadAndScanCenter({
                         </span>
                       </div>
 
-                      <span className="shrink-0 text-xs capitalize text-slate-500 dark:text-slate-400">
-                        {item.status ===
-                        'processing'
-                          ? `${(
-                              item.progress
-                                .progress *
-                              100
-                            ).toFixed(
-                              0,
-                            )}% â€” ${item.progress.status}`
-                          : item.status}
-                      </span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="text-xs capitalize text-slate-500 dark:text-slate-400">
+                            {item.status ===
+                            'processing'
+                              ? `${(
+                                  item.progress
+                                    .progress *
+                                  100
+                                ).toFixed(
+                                  0,
+                                )}% â€” ${item.progress.status}`
+                              : item.status}
+                          </span>
+                          {item.status === 'processing' &&
+                            item.ocrActive && (
+                            <button
+                              type="button"
+                              onClick={() => cancelOCR(item.file)}
+                              className="rounded-lg p-1 text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/30"
+                              aria-label={`Cancel OCR for ${item.file.name}`}
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
                     </div>
+
+                      {item.result?.failedPages?.length ? (
+                        <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                          OCR could not read page{item.result.failedPages.length === 1 ? '' : 's'} {item.result.failedPages.join(', ')} after retry.
+                        </p>
+                      ) : null}
+
+                      {item.error && (
+                        <p className="mt-1 text-xs text-red-600 dark:text-red-300">
+                          {item.error}
+                        </p>
+                      )}
 
                     {item.status ===
                       'processing' && (

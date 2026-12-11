@@ -121,6 +121,9 @@ export default function AdminUpload() {
 
   // Prevent rapid repeated submissions of the same queue item.
   const inFlightUploads = useRef(new Set<string>())
+  const ocrControllers = useRef(
+    new Map<File, AbortController>(),
+  )
 
   // Synchronous queue reference prevents duplicate detection from
   // relying only on a potentially stale React state snapshot.
@@ -217,6 +220,7 @@ export default function AdminUpload() {
       if (
         !item ||
         item.status === 'processing' ||
+        (item.status === 'done' && !item.result?.cancelled) ||
         item.status === 'uploaded' ||
         inFlightUploads.current.has(String(index))
       ) {
@@ -239,11 +243,16 @@ export default function AdminUpload() {
         status: 'processing',
         error: null,
         confirmed: false,
+        result: null,
+        classification: null,
         progress: {
           status: 'Starting OCR...',
           progress: 0,
         },
       })
+
+      const controller = new AbortController()
+      ocrControllers.current.set(item.file, controller)
 
       try {
         const result = await recognizeImage(
@@ -251,6 +260,7 @@ export default function AdminUpload() {
           (progress) => {
             updateState(index, { progress })
           },
+          { signal: controller.signal },
         )
 
         const adminDepartment = userProfile?.department?.trim()
@@ -289,27 +299,46 @@ export default function AdminUpload() {
           uploaded: false,
           error: null,
           progress: {
-            status: 'OCR Complete',
-            progress: 1,
+            status: result.cancelled
+              ? `OCR stopped after ${result.pagesProcessed ?? 0}/${result.totalPages ?? 0} pages`
+              : result.failedPages?.length
+                ? `OCR complete with ${result.failedPages.length} page(s) needing review`
+                : 'OCR Complete',
+            progress:
+              result.cancelled && result.totalPages
+                ? (result.pagesProcessed ?? 0) / result.totalPages
+                : 1,
           },
         })
       } catch (error) {
         console.error('[AdminUpload] OCR failed:', error)
+        const cancelled =
+          error instanceof Error &&
+          error.name === 'AbortError'
 
         updateState(index, {
           status: 'error',
-          error:
-            error instanceof Error ? error.message : 'OCR failed',
+          error: cancelled
+            ? 'OCR was cancelled. Run OCR again to retry.'
+            : error instanceof Error
+              ? error.message
+              : 'OCR failed',
           progress: {
-            status: 'OCR Failed',
+            status: cancelled ? 'OCR Cancelled' : 'OCR Failed',
             progress: 0,
           },
           confirmed: false,
         })
+      } finally {
+        ocrControllers.current.delete(item.file)
       }
     },
     [updateState, userProfile],
   )
+
+  const cancelOCR = useCallback((file: File) => {
+    ocrControllers.current.get(file)?.abort()
+  }, [])
 
   const removeFile = useCallback(
     (index: number) => {
@@ -941,10 +970,22 @@ export default function AdminUpload() {
                             {item.status === 'processing' &&
                               ` · ${(item.progress.progress * 100).toFixed(0)}% — ${item.progress.status}`}
                             {item.status === 'done' &&
-                              ` · OCR complete${item.confirmed ? ' · OCR confirmed' : ' · Verification required'}`}
+                              ` · ${item.result?.cancelled ? 'Partial OCR' : item.result?.failedPages?.length ? 'OCR complete with failed pages' : 'OCR complete'}${item.confirmed ? ' · OCR confirmed' : ' · Verification required'}`}
                             {item.status === 'uploaded' &&
                               ' · Verified and saved'}
                           </p>
+
+                          {item.result?.cancelled && (
+                            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                              OCR stopped after {item.result.pagesProcessed ?? 0} of {item.result.totalPages ?? 0} pages. The extracted text is partial.
+                            </p>
+                          )}
+
+                          {item.result?.failedPages?.length ? (
+                            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                              OCR could not read page{item.result.failedPages.length === 1 ? '' : 's'} {item.result.failedPages.join(', ')} after retry.
+                            </p>
+                          ) : null}
 
                           {item.status === 'error' && item.error && (
                             <p
@@ -983,8 +1024,41 @@ export default function AdminUpload() {
                           )}
 
                           {item.status === 'processing' && (
-                            <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
+                            <>
+                              <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
+                              <button
+                                type="button"
+                                onClick={() => cancelOCR(item.file)}
+                                className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/30"
+                                aria-label={`Cancel OCR for ${item.file.name}`}
+                              >
+                                Cancel
+                              </button>
+                            </>
                           )}
+
+                          {item.status === 'done' &&
+                            item.result?.cancelled &&
+                            !item.uploaded && (
+                              <button
+                                type="button"
+                                onClick={() => void startOCR(index)}
+                                className="rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                              >
+                                Retry OCR
+                              </button>
+                            )}
+
+                          {item.status === 'error' &&
+                            item.progress.status === 'OCR Cancelled' && (
+                              <button
+                                type="button"
+                                onClick={() => void startOCR(index)}
+                                className="rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                              >
+                                Retry OCR
+                              </button>
+                            )}
 
                           {item.status === 'done' &&
                             !item.uploaded &&

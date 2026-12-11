@@ -20,6 +20,14 @@ export interface OCRResult {
     text: string
     confidence: number
   }>
+  totalPages?: number
+  pagesProcessed?: number
+  failedPages?: number[]
+  cancelled?: boolean
+}
+
+export interface OCRRecognitionOptions {
+  signal?: AbortSignal
 }
 
 /**
@@ -32,6 +40,246 @@ export interface OCRProgress {
 }
 
 type OCRWord = OCRResult['words'][number]
+type TesseractWorker = Awaited<
+  ReturnType<typeof Tesseract.createWorker>
+>
+
+interface OCRWorkerSlot {
+  worker: TesseractWorker | null
+  busy: boolean
+  onProgress?: (status: string, progress: number) => void
+}
+
+interface OCRWorkerWaiter {
+  signal?: AbortSignal
+  onProgress?: (status: string, progress: number) => void
+  resolve: (slot: OCRWorkerSlot) => void
+  reject: (error: Error) => void
+  onAbort?: () => void
+}
+
+const OCR_WORKER_COUNT = 2
+const ocrWorkerSlots: OCRWorkerSlot[] = []
+const ocrWorkerWaiters: OCRWorkerWaiter[] = []
+let ocrWorkerInitialization: Promise<void> | null = null
+
+function createAbortError(): Error {
+  const error = new Error('OCR processing was cancelled.')
+  error.name = 'AbortError'
+  return error
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createAbortError()
+  }
+}
+
+function waitForAbortable<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) {
+    return promise
+  }
+
+  throwIfAborted(signal)
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      signal.removeEventListener('abort', onAbort)
+    }
+
+    const onAbort = () => {
+      cleanup()
+      reject(createAbortError())
+    }
+
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      value => {
+        cleanup()
+        resolve(value)
+      },
+      error => {
+        cleanup()
+        reject(error)
+      },
+    )
+  })
+}
+
+async function createOCRWorkerSlot(): Promise<OCRWorkerSlot> {
+  const slot: OCRWorkerSlot = {
+    worker: null,
+    busy: false,
+  }
+
+  slot.worker = await Tesseract.createWorker('eng', 1, {
+    logger: message => {
+      if (message.status) {
+        slot.onProgress?.(
+          message.status,
+          message.progress,
+        )
+      }
+    },
+  })
+
+  return slot
+}
+
+async function ensureOCRWorkers(
+  signal?: AbortSignal,
+): Promise<void> {
+  if (ocrWorkerSlots.length >= OCR_WORKER_COUNT) {
+    return
+  }
+
+  if (!ocrWorkerInitialization) {
+    ocrWorkerInitialization = Promise.allSettled(
+      Array.from(
+        { length: OCR_WORKER_COUNT - ocrWorkerSlots.length },
+        () => createOCRWorkerSlot(),
+      ),
+    )
+      .then(results => {
+        const failures: Error[] = []
+
+        for (const result of results) {
+          if (result.status === 'fulfilled') {
+            ocrWorkerSlots.push(result.value)
+          } else {
+            failures.push(
+              result.reason instanceof Error
+                ? result.reason
+                : new Error(String(result.reason)),
+            )
+          }
+        }
+
+        if (failures.length) {
+          throw failures[0]
+        }
+      })
+      .finally(() => {
+        ocrWorkerInitialization = null
+      })
+  }
+
+  await waitForAbortable(ocrWorkerInitialization, signal)
+}
+
+async function acquireOCRWorker(
+  onProgress?: (status: string, progress: number) => void,
+  signal?: AbortSignal,
+): Promise<OCRWorkerSlot> {
+  await ensureOCRWorkers(signal)
+  throwIfAborted(signal)
+
+  const availableSlot = ocrWorkerSlots.find(slot => !slot.busy)
+  if (availableSlot) {
+    availableSlot.busy = true
+    availableSlot.onProgress = onProgress
+    return availableSlot
+  }
+
+  return new Promise((resolve, reject) => {
+    const waiter: OCRWorkerWaiter = {
+      signal,
+      onProgress,
+      resolve,
+      reject,
+    }
+
+    if (signal) {
+      waiter.onAbort = () => {
+        const index = ocrWorkerWaiters.indexOf(waiter)
+        if (index >= 0) {
+          ocrWorkerWaiters.splice(index, 1)
+          reject(createAbortError())
+        }
+      }
+      signal.addEventListener('abort', waiter.onAbort, {
+        once: true,
+      })
+    }
+
+    ocrWorkerWaiters.push(waiter)
+
+    if (signal?.aborted) {
+      waiter.onAbort?.()
+    }
+  })
+}
+
+function releaseOCRWorker(slot: OCRWorkerSlot): void {
+  slot.onProgress = undefined
+  slot.busy = false
+
+  while (ocrWorkerWaiters.length) {
+    const waiter = ocrWorkerWaiters.shift()
+    if (!waiter) {
+      return
+    }
+
+    if (waiter.signal && waiter.onAbort) {
+      waiter.signal.removeEventListener(
+        'abort',
+        waiter.onAbort,
+      )
+    }
+
+    if (waiter.signal?.aborted) {
+      waiter.reject(createAbortError())
+      continue
+    }
+
+    slot.busy = true
+    slot.onProgress = waiter.onProgress
+    waiter.resolve(slot)
+    return
+  }
+}
+
+async function recognizeWithOCRWorker(
+  file: File,
+  onProgress?: (progress: OCRProgress) => void,
+  signal?: AbortSignal,
+): Promise<OCRResult> {
+  const slot = await acquireOCRWorker(
+    (status, progress) => {
+      reportProgress(onProgress, status, progress)
+    },
+    signal,
+  )
+
+  try {
+    throwIfAborted(signal)
+
+    if (!slot.worker) {
+      throw new Error('The OCR worker is unavailable.')
+    }
+
+    const result = await slot.worker.recognize(file)
+    throwIfAborted(signal)
+
+    const data = result.data
+    const text =
+      typeof data.text === 'string'
+        ? data.text
+        : ''
+    const confidence = normalizeConfidence(data.confidence)
+
+    return {
+      text,
+      confidence,
+      words: extractOCRWords(data, text, confidence),
+    }
+  } finally {
+    releaseOCRWorker(slot)
+  }
+}
 
 /**
  * Ensure OCR confidence remains between 0 and 100.
@@ -281,9 +529,7 @@ async function extractTextFromDocx(
  * Recognize text from a supported document.
  *
  * PDF:
- *   Uses pdfProcessor.ts.
- *   The PDF processor first attempts embedded text
- *   extraction, then uses image OCR when necessary.
+ *   Uses pdfProcessor.ts to render and OCR each page.
  *
  * Images:
  *   Uses Tesseract.js.
@@ -295,7 +541,10 @@ async function extractTextFromDocx(
 export async function recognizeImage(
   file: File,
   onProgress?: (progress: OCRProgress) => void,
+  options: OCRRecognitionOptions = {},
 ): Promise<OCRResult> {
+  throwIfAborted(options.signal)
+
   console.log(
     'Starting document text extraction:',
     {
@@ -326,22 +575,19 @@ export async function recognizeImage(
       0.02,
     )
 
-    const pdfResult = await processPDFWithOCR(
-      file,
-      onProgress,
-    )
+    const pdfResult = await processPDFWithOCR(file, onProgress, {
+      signal: options.signal,
+    })
 
     const result = pdfResultToOCRResult(pdfResult)
-
-    // DEBUG: Display the complete text extracted from the PDF.
-    console.log('========== COMPLETE PDF OCR TEXT ==========')
-    console.log(result.text)
-    console.log('========== END PDF OCR TEXT ==========')
 
     console.log(
       'PDF extraction completed:',
       {
         pages: pdfResult.totalPages,
+        processedPages: pdfResult.pagesProcessed,
+        failedPages: pdfResult.failedPages,
+        cancelled: pdfResult.cancelled,
         confidence: result.confidence,
         textLength: result.text.length,
       },
@@ -353,6 +599,10 @@ export async function recognizeImage(
         result.confidence,
       ),
       words: result.words,
+      totalPages: result.totalPages,
+      pagesProcessed: result.pagesProcessed,
+      failedPages: result.failedPages,
+      cancelled: result.cancelled,
     }
   }
 
@@ -400,49 +650,18 @@ export async function recognizeImage(
       0.02,
     )
 
-    const result = await Tesseract.recognize(
+    const result = await recognizeWithOCRWorker(
       file,
-      'eng',
-      {
-        logger: info => {
-          if (!info.status) {
-            return
-          }
-
-          reportProgress(
-            onProgress,
-            info.status,
-            typeof info.progress === 'number'
-              ? info.progress
-              : 0,
-          )
-        },
-      },
-    )
-
-    const data = result.data
-
-    const text =
-      typeof data.text === 'string'
-        ? data.text
-        : ''
-
-    const confidence = normalizeConfidence(
-      data.confidence,
-    )
-
-    const words = extractOCRWords(
-      data,
-      text,
-      confidence,
+      onProgress,
+      options.signal,
     )
 
     console.log(
       'Image OCR completed:',
       {
-        confidence,
-        textLength: text.length,
-        wordCount: words.length,
+        confidence: result.confidence,
+        textLength: result.text.length,
+        wordCount: result.words.length,
       },
     )
 
@@ -453,9 +672,9 @@ export async function recognizeImage(
     )
 
     return {
-      text,
-      confidence,
-      words,
+      text: result.text,
+      confidence: result.confidence,
+      words: result.words,
     }
   } catch (error) {
     console.error(

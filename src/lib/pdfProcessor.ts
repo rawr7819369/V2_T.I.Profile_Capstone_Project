@@ -1,6 +1,10 @@
 
 import * as pdfjsLib from 'pdfjs-dist'
-import type { OCRResult, OCRProgress } from './tesseract'
+import type {
+  OCRProgress,
+  OCRRecognitionOptions,
+  OCRResult,
+} from './tesseract'
 import { recognizeImage } from './tesseract'
 
 // PDF.js worker
@@ -11,6 +15,7 @@ export interface PDFPageResult {
   pageNumber: number
   text: string
   confidence: number
+  error?: string
   words: Array<{
     text: string
     confidence: number
@@ -21,6 +26,9 @@ export interface PDFProcessingResult {
   fullText: string
   pages: PDFPageResult[]
   totalPages: number
+  pagesProcessed: number
+  failedPages: number[]
+  cancelled: boolean
   overallConfidence: number
   metadata: {
     author?: string
@@ -89,13 +97,19 @@ async function convertPageToImage(
   canvas.width = Math.ceil(viewport.width)
   canvas.height = Math.ceil(viewport.height)
 
-  await page.render({
-    canvasContext: context,
-    viewport,
-    canvas,
-  }).promise
+  try {
+    await page.render({
+      canvasContext: context,
+      viewport,
+      canvas,
+    }).promise
 
-  return canvas
+    return canvas
+  } catch (error) {
+    canvas.width = 0
+    canvas.height = 0
+    throw error
+  }
 }
 
 /**
@@ -188,77 +202,101 @@ async function processPDFPage(
   pdf: pdfjsLib.PDFDocumentProxy,
   pageNumber: number,
   onProgress?: (progress: OCRProgress) => void,
+  signal?: AbortSignal,
 ): Promise<PDFPageResult> {
+  throwIfAborted(signal)
+
   const page = await pdf.getPage(pageNumber)
+  let canvas: HTMLCanvasElement | null = null
 
-  notifyProgress(
-    onProgress,
-    'Rendering PDF page...',
-    0.02,
-  )
+  try {
+    notifyProgress(
+      onProgress,
+      'Rendering page...',
+      0.02,
+    )
 
-  const canvas = await convertPageToImage(
-    page,
-    2.5,
-  )
+    canvas = await convertPageToImage(page, 2.5)
 
-  notifyProgress(
-    onProgress,
-    'Preparing page image...',
-    0.05,
-  )
+    notifyProgress(
+      onProgress,
+      'Preparing page image...',
+      0.05,
+    )
 
-  const imageFile = await canvasToImageFile(
-    canvas,
-    pageNumber,
-  )
+    const imageFile = await canvasToImageFile(
+      canvas,
+      pageNumber,
+    )
 
-  console.log(
-    `Starting Tesseract OCR on page ${pageNumber}`,
-  )
+    const result = await recognizeImage(
+      imageFile,
+      progress => {
+        notifyProgress(
+          onProgress,
+          progress.status,
+          progress.progress,
+        )
+      },
+      { signal },
+    )
 
-  const result = await recognizeImage(
-    imageFile,
-    progress => {
-      notifyProgress(
-        onProgress,
-        progress.status,
-        progress.progress,
-      )
-    },
-  )
+    return {
+      pageNumber,
+      text: result.text,
+      confidence: normalizeConfidence(
+        result.confidence,
+      ),
+      words: result.words,
+    }
+  } finally {
+    if (canvas) {
+      canvas.width = 0
+      canvas.height = 0
+    }
 
-  const confidence = normalizeConfidence(
-    result.confidence,
-  )
-
-  console.log(
-    `Completed OCR on page ${pageNumber}`,
-    {
-      confidence,
-      textLength: result.text.length,
-      wordCount: result.words.length,
-    },
-  )
-
-  return {
-    pageNumber,
-    text: result.text,
-    confidence,
-    words: result.words,
+    page.cleanup()
   }
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error
+    ? error.message
+    : 'Unknown page processing error.'
+}
+
+function isCancellation(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.name === 'AbortError'
+  )
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    const error = new Error('OCR processing was cancelled.')
+    error.name = 'AbortError'
+    throw error
+  }
+}
+
+function yieldToBrowser(): Promise<void> {
+  return new Promise(resolve => {
+    setTimeout(resolve, 0)
+  })
 }
 
 /**
  * Process the entire PDF using Tesseract OCR.
- *
- * All pages are processed sequentially to avoid
- * excessive browser memory usage.
  */
 export async function processPDFWithOCR(
   file: File,
   onProgress?: (progress: OCRProgress) => void,
+  options: OCRRecognitionOptions = {},
 ): Promise<PDFProcessingResult> {
+  const { signal } = options
+  throwIfAborted(signal)
+
   console.log(
     'Starting full PDF OCR processing:',
     file.name,
@@ -271,6 +309,7 @@ export async function processPDFWithOCR(
   )
 
   const arrayBuffer = await file.arrayBuffer()
+  throwIfAborted(signal)
 
   const loadingTask = pdfjsLib.getDocument({
     data: arrayBuffer,
@@ -295,79 +334,163 @@ export async function processPDFWithOCR(
 
     const metadata = await extractPDFMetadata(pdf)
 
-    const pages: PDFPageResult[] = []
+    const pageResults: Array<PDFPageResult | undefined> =
+      Array.from({ length: totalPages })
+    const pageProgress = Array.from(
+      { length: totalPages },
+      () => 0,
+    )
+    const pageBatchSize = 2
+    let lastReportedProgress = 0.05
 
-    for (
-      let pageNumber = 1;
-      pageNumber <= totalPages;
-      pageNumber++
-    ) {
-      const completedPages = pageNumber - 1
+    const reportPageProgress = (
+      pageNumber: number,
+      progress: OCRProgress,
+    ) => {
+      const pageIndex = pageNumber - 1
+      pageProgress[pageIndex] = Math.max(
+        pageProgress[pageIndex] ?? 0,
+        progress.progress,
+      )
+
+      const overallProgress =
+        0.05 +
+        (pageProgress.reduce(
+          (total, pageValue) => total + pageValue,
+          0,
+        ) /
+          totalPages) *
+          0.9
+
+      lastReportedProgress = Math.max(
+        lastReportedProgress,
+        overallProgress,
+      )
 
       notifyProgress(
         onProgress,
-        `Processing page ${pageNumber} of ${totalPages}...`,
-        0.05 + (completedPages / totalPages) * 0.9,
-      )
-
-      const pageResult = await processPDFPage(
-        pdf,
-        pageNumber,
-        progress => {
-          const overallProgress =
-            0.05 +
-            ((completedPages + progress.progress) /
-              totalPages) *
-              0.9
-
-          notifyProgress(
-            onProgress,
-            `Page ${pageNumber}/${totalPages}: ${progress.status}`,
-            overallProgress,
-          )
-        },
-      )
-
-      pages.push(pageResult)
-
-      console.log(
-        `========== PDF PAGE ${pageNumber} OCR TEXT ==========`,
-      )
-
-      console.log(pageResult.text)
-
-      console.log(
-        `========== END PDF PAGE ${pageNumber} ==========`,
+        `Page ${pageNumber} of ${totalPages}: ${progress.status}`,
+        lastReportedProgress,
       )
     }
 
+    for (
+      let firstPage = 1;
+      firstPage <= totalPages;
+      firstPage += pageBatchSize
+    ) {
+      if (signal?.aborted) {
+        break
+      }
+
+      const batch = Array.from(
+        {
+          length: Math.min(
+            pageBatchSize,
+            totalPages - firstPage + 1,
+          ),
+        },
+        (_, index) => firstPage + index,
+      )
+
+      await Promise.all(
+        batch.map(async pageNumber => {
+          for (let attempt = 1; attempt <= 2; attempt += 1) {
+            try {
+              const pageResult = await processPDFPage(
+                pdf,
+                pageNumber,
+                progress => {
+                  reportPageProgress(pageNumber, progress)
+                },
+                signal,
+              )
+
+              pageResults[pageNumber - 1] = pageResult
+              pageProgress[pageNumber - 1] = 1
+              break
+            } catch (error) {
+              if (signal?.aborted || isCancellation(error)) {
+                return
+              }
+
+              console.error(
+                `[PDF OCR] Page ${pageNumber} attempt ${attempt} failed:`,
+                error,
+              )
+
+              if (attempt === 2) {
+                pageResults[pageNumber - 1] = {
+                  pageNumber,
+                  text: '',
+                  confidence: 0,
+                  words: [],
+                  error: getErrorMessage(error),
+                }
+                pageProgress[pageNumber - 1] = 1
+                break
+              }
+
+              notifyProgress(
+                onProgress,
+                `Retrying page ${pageNumber} of ${totalPages}...`,
+                lastReportedProgress,
+              )
+              await yieldToBrowser()
+            }
+          }
+        }),
+      )
+
+      if (signal?.aborted) {
+        break
+      }
+
+      await yieldToBrowser()
+    }
+
+    const pages = pageResults.filter(
+      (page): page is PDFPageResult => page !== undefined,
+    )
+    const failedPages = pages
+      .filter(page => page.error)
+      .map(page => page.pageNumber)
     const fullText = pages
       .map(page => page.text.trim())
       .filter(Boolean)
       .join('\n\n')
 
-    // Average actual Tesseract page confidence.
-    // No hardcoded 100% or NaN values.
-    const overallConfidence =
-      pages.reduce(
-        (total, page) =>
-          total + page.confidence,
-        0,
-      ) / pages.length
+    const successfulPages = pages.filter(
+      page => !page.error,
+    )
+    const overallConfidence = successfulPages.length
+      ? successfulPages.reduce(
+          (total, page) => total + page.confidence,
+          0,
+        ) / successfulPages.length
+      : 0
 
     const normalizedOverallConfidence =
       normalizeConfidence(overallConfidence)
 
+    const cancelled = Boolean(signal?.aborted)
     notifyProgress(
       onProgress,
-      'Complete',
-      1,
+      cancelled
+        ? `Cancelled after ${pages.length} of ${totalPages} pages`
+        : failedPages.length
+          ? `Complete with ${failedPages.length} page(s) failed`
+          : 'Complete',
+      cancelled ? lastReportedProgress : 1,
     )
 
     console.log(
       'Full PDF OCR completed:',
       {
         pages: totalPages,
+        pagesProcessed: pages.length,
+        failedPages,
+        cancelled,
         overallConfidence:
           normalizedOverallConfidence,
         textLength: fullText.length,
@@ -378,6 +501,9 @@ export async function processPDFWithOCR(
       fullText,
       pages,
       totalPages,
+      pagesProcessed: pages.length,
+      failedPages,
+      cancelled,
       overallConfidence:
         normalizedOverallConfidence,
       metadata,
@@ -402,6 +528,10 @@ export function pdfResultToOCRResult(
     words: pdfResult.pages.flatMap(
       page => page.words,
     ),
+    totalPages: pdfResult.totalPages,
+    pagesProcessed: pdfResult.pagesProcessed,
+    failedPages: pdfResult.failedPages,
+    cancelled: pdfResult.cancelled,
   }
 }
 
