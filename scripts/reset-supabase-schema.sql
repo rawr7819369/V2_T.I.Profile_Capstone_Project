@@ -71,6 +71,7 @@ CREATE TABLE documents (
     file_size BIGINT NOT NULL, -- BIGINT to handle large files
     file_url TEXT NOT NULL,
     storage_path TEXT NOT NULL,
+    file_hash TEXT,
     staff_file_url TEXT,
     admin_file_url TEXT,
     extracted_text TEXT,
@@ -141,6 +142,8 @@ CREATE TABLE audit_logs (
 
 -- INDEXES FOR PERFORMANCE
 CREATE INDEX idx_documents_department_id ON documents(department_id);
+CREATE INDEX idx_documents_department_file_hash
+    ON documents(department_id, file_hash);
 CREATE INDEX idx_documents_status ON documents(status);
 CREATE INDEX idx_documents_uploaded_by_uid ON documents(uploaded_by_uid);
 CREATE INDEX idx_documents_uploaded_at ON documents(uploaded_at DESC);

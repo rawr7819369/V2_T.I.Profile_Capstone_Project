@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS documents (
     file_size BIGINT NOT NULL, -- Changed to BIGINT to handle large files
     file_url TEXT NOT NULL,
     storage_path TEXT NOT NULL,
+    file_hash TEXT,
     staff_file_url TEXT, -- Original staff upload URL
     admin_file_url TEXT, -- Admin copy URL
     extracted_text TEXT,
@@ -136,6 +137,8 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 
 -- INDEXES FOR PERFORMANCE
 CREATE INDEX IF NOT EXISTS idx_documents_department_id ON documents(department_id);
+CREATE INDEX IF NOT EXISTS idx_documents_department_file_hash
+    ON documents(department_id, file_hash);
 CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status);
 CREATE INDEX IF NOT EXISTS idx_documents_uploaded_by_uid ON documents(uploaded_by_uid);
 CREATE INDEX IF NOT EXISTS idx_documents_uploaded_at ON documents(uploaded_at DESC);
