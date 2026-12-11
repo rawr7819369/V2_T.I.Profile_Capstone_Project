@@ -48,7 +48,6 @@ type Notice = {
 }
 
 const BUCKET_NAME = 'documents'
-const ARCHIVE_RETENTION_YEARS = 5
 
 const STATUS_OPTIONS: { label: string; value: StatusFilter }[] = [
   { label: 'All documents', value: 'all' },
@@ -845,7 +844,6 @@ export default function DocumentManagement() {
     try {
       await archiveDocument(
         doc.id,
-        ARCHIVE_RETENTION_YEARS,
         userId,
         userName,
       )
@@ -868,13 +866,13 @@ export default function DocumentManagement() {
         doc.id,
         getDocumentTitle(doc),
         userName,
-        `Archived with a ${ARCHIVE_RETENTION_YEARS}-year retention period.`,
+        'Document archived.',
       )
 
       setDialog(null)
       showNotice(
         'success',
-        `Document archived with a ${ARCHIVE_RETENTION_YEARS}-year retention period.`,
+        'Document archived.',
       )
     } catch (error) {
       console.error('[DocumentManagement] Archive failed:', error)
@@ -1587,7 +1585,7 @@ export default function DocumentManagement() {
           {dialog?.type === 'archive' && (
             <ConfirmDialog
               title="Archive document?"
-              description={`Archive "${getDocumentTitle(dialog.document)}" with a ${ARCHIVE_RETENTION_YEARS}-year retention period?`}
+              description={`Archive "${getDocumentTitle(dialog.document)}"?`}
               confirmLabel="Archive Document"
               busy={isBusy(dialog.document.id)}
               onConfirm={() => void confirmArchive()}

@@ -34,7 +34,7 @@ const sectionMeta: Record<SectionKey, { title: string; description: string }> = 
   branding: { title: 'Branding', description: 'Configure department identity assets and visual cues for the workspace.' },
   storage: { title: 'Storage Management', description: 'Monitor storage health, growth, and department capacity.' },
   folders: { title: 'Folder Structure', description: 'Arrange department folders for clarity, governance, and collaboration.' },
-  retention: { title: 'Retention Policies', description: 'Define lifecycle stages, archive timing, and deletion windows.' },
+  retention: { title: 'Archive and Review', description: 'Archived documents remain available; archiving and review are manual.' },
   sharing: { title: 'Sharing Permissions', description: 'Control how files are shared inside and beyond the department.' },
   archive: { title: 'Archive Settings', description: 'Shape the archive experience for long-term storage and review.' },
   activity: { title: 'Activity Logs', description: 'Review department activity history and recent changes.' },

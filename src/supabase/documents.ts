@@ -74,7 +74,6 @@ export interface DocumentTracking {
   approvedAt?: string | null
   archivedBy?: string
   archivedAt?: string | null
-  retentionExpiry?: string | null
   ocrApprovedBy?: string
   ocrApprovedAt?: string | null
 }
@@ -112,7 +111,6 @@ export interface InstitutionDocument {
   approvedAt?: string | null
   archivedBy?: string
   archivedAt?: string | null
-  retentionExpiry?: string | null
   ocrApprovedBy?: string
   ocrApprovedAt?: string | null
   classificationSuggestions?:
@@ -187,7 +185,6 @@ interface DocumentDatabaseRow {
   approved_at?: string | null
   archived_by?: string | null
   archived_at?: string | null
-  retention_expiry?: string | null
   ocr_approved_by?: string | null
   ocr_approved_at?: string | null
   classification_suggestions:
@@ -585,7 +582,6 @@ export async function createDocument(
     approved_at: null,
     archived_by: null,
     archived_at: null,
-    retention_expiry: null,
     ocr_approved_by: null,
     ocr_approved_at: null,
     classification_suggestions: initialAccessLevel
@@ -1877,16 +1873,10 @@ export async function updateDocumentWithOCRMetadata(
 
 export async function archiveDocument(
   docId: string,
-  retentionYears: number,
   archivedBy: string,
   archivedByName?: string,
 ): Promise<void> {
   const now = new Date().toISOString()
-  const retentionExpiry = new Date()
-
-  retentionExpiry.setFullYear(
-    retentionExpiry.getFullYear() + retentionYears,
-  )
 
   const { data: existing, error: fetchError } = await supabase
     .from(TABLE_NAME)
@@ -1908,12 +1898,11 @@ export async function archiveDocument(
       status: 'Archived',
       archived_by: archivedByName || archivedBy,
       archived_at: now,
-      retention_expiry: retentionExpiry.toISOString(),
       tracking_history: appendTrackingEvent(history, {
         action: 'document_archived',
         performedBy: archivedByName || archivedBy,
         performedAt: now,
-        details: `Document archived with ${retentionYears} year retention.`,
+        details: 'Document archived.',
       }),
       updated_at: now,
     })
@@ -2342,7 +2331,6 @@ function transformToInstitutionDocument(
     approvedAt: data.approved_at ?? undefined,
     archivedBy: data.archived_by ?? undefined,
     archivedAt: data.archived_at ?? undefined,
-    retentionExpiry: data.retention_expiry ?? undefined,
     ocrApprovedBy: data.ocr_approved_by ?? undefined,
     ocrApprovedAt: data.ocr_approved_at ?? undefined,
   }
@@ -2395,8 +2383,6 @@ function transformToInstitutionDocument(
       data.archived_by ?? undefined,
     archivedAt:
       data.archived_at ?? undefined,
-    retentionExpiry:
-      data.retention_expiry ?? undefined,
     ocrApprovedBy:
       data.ocr_approved_by ?? undefined,
     ocrApprovedAt:

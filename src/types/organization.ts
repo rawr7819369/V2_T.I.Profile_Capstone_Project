@@ -32,12 +32,7 @@ export interface DocumentNumberingData {
 }
 
 export interface RetentionPolicyData {
-  defaultRetentionPeriod: string
-  archiveAfter: string
-  deletionRule:
-    | 'Auto-delete after retention period'
-    | 'Archive and review manually'
-    | 'Keep indefinitely with legal hold'
+  reviewInterval: string
   complianceMode: 'Standard' | 'Restricted' | 'Audit-first'
 }
 

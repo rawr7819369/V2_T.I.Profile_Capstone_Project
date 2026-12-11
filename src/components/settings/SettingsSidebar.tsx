@@ -24,7 +24,7 @@ const items = [
   { key: 'branding', label: 'Branding', icon: Sparkles },
   { key: 'storage', label: 'Storage', icon: FolderKanban },
   { key: 'folders', label: 'Folder Structure', icon: FolderKanban },
-  { key: 'retention', label: 'Retention Policies', icon: Archive },
+  { key: 'retention', label: 'Archive and Review', icon: Archive },
   { key: 'sharing', label: 'Sharing Permissions', icon: Share2 },
   { key: 'archive', label: 'Archive Settings', icon: Archive },
   { key: 'activity', label: 'Activity Logs', icon: Clock3 },

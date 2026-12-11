@@ -22,7 +22,7 @@ const defaultValues = {
   createdAt: '2024-01-01',
   description: '',
   storageQuota: '2 TB',
-  retentionPolicy: '7 years',
+  retentionPolicy: 'Keep indefinitely',
   maxUploadSize: '1 GB',
   color: '#FACC15',
 }

@@ -337,13 +337,6 @@ function mapSupabaseDocument(
         )
       : undefined
 
-  const retentionExpiry =
-    row.retention_expiry
-      ? String(
-          row.retention_expiry
-        )
-      : null
-
   const ocrApprovedBy =
     row.ocr_approved_by
       ? String(
@@ -376,8 +369,6 @@ function mapSupabaseDocument(
     archivedBy,
 
     archivedAt,
-
-    retentionExpiry,
 
     ocrApprovedBy,
 
@@ -570,8 +561,6 @@ function mapSupabaseDocument(
     archivedBy,
 
     archivedAt,
-
-    retentionExpiry,
 
     ocrApprovedBy,
 

@@ -4,24 +4,23 @@ import SettingCard from '../../components/settings/SettingCard'
 
 const lifecycle = [
   { step: 'Active', detail: 'Document remains available for daily workflows', tone: 'bg-amber-100 text-amber-800' },
-  { step: 'Archive', detail: 'Moved to archive after policy threshold', tone: 'bg-slate-100 text-slate-700' },
-  { step: 'Review', detail: 'Legal and compliance review window', tone: 'bg-emerald-100 text-emerald-700' },
-  { step: 'Deletion', detail: 'Permanent removal after retention end', tone: 'bg-rose-100 text-rose-700' },
+  { step: 'Archive', detail: 'Archived manually by an authorized administrator', tone: 'bg-slate-100 text-slate-700' },
+  { step: 'Preserve', detail: 'Archived documents remain available indefinitely', tone: 'bg-emerald-100 text-emerald-700' },
+  { step: 'Review', detail: 'Review is manual and does not remove documents', tone: 'bg-blue-100 text-blue-700' },
 ]
 
 export default function RetentionPolicies() {
   return (
     <div className="space-y-6">
-      <SettingCard title="Retention Rules" subtitle="Define how long files remain active and when they move into archive" badge="Lifecycle">
+      <SettingCard title="Archive and Review" subtitle="Documents are archived manually and remain available indefinitely" badge="Lifecycle">
         <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
           <div className="space-y-4">
             {[
-              ['Archive After', '5 years'],
-              ['Permanent Delete After', '7 years'],
-              ['Retention Period', '3–7 years'],
+              ['Archiving', 'Manual only'],
+              ['Archived documents', 'Kept indefinitely'],
               ['Review Schedule', 'Quarterly'],
               ['Legal Hold Placeholder', 'Reserved for future policy sync'],
-              ['Auto Archive', 'Enabled'],
+              ['Automatic movement or deletion', 'Disabled'],
             ].map(([label, value]) => (
               <div key={label} className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3">
                 <p className="text-sm font-semibold text-slate-900">{label}</p>
@@ -54,7 +53,7 @@ export default function RetentionPolicies() {
           {[
             ['Legal hold', 'Reserved for case-specific hold review'],
             ['Archive review', 'Manual review dashboard prepared for later automation'],
-            ['Retention reminders', 'Scheduled reminders and escalation prompts'],
+            ['Archive review', 'Manual review with no automated reminders'],
           ].map(([label, detail]) => (
             <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
               <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">

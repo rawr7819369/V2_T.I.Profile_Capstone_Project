@@ -289,11 +289,6 @@ function mapDocumentRowToInstitutionDocument(
       ? String(row.archived_at)
       : null
 
-  const retentionExpiry =
-    row.retention_expiry
-      ? String(row.retention_expiry)
-      : null
-
   const ocrApprovedBy =
     row.ocr_approved_by ??
     undefined
@@ -312,7 +307,6 @@ function mapDocumentRowToInstitutionDocument(
     approvedAt,
     archivedBy,
     archivedAt,
-    retentionExpiry,
     ocrApprovedBy,
     ocrApprovedAt,
     history:
@@ -451,8 +445,6 @@ function mapDocumentRowToInstitutionDocument(
     archivedBy,
 
     archivedAt,
-
-    retentionExpiry,
 
     ocrApprovedBy,
 

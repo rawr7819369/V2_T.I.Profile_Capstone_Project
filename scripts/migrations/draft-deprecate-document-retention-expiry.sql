@@ -1,0 +1,10 @@
+-- DRAFT ONLY: do not run against Supabase until approved.
+-- The application no longer reads or writes documents.retention_expiry.
+-- Keep the existing values and column intact until the owner authorizes a
+-- data-retention decision. After review, the following can be applied:
+--
+-- COMMENT ON COLUMN public.documents.retention_expiry IS
+--   'Deprecated: document expiration monitoring is disabled; retained for historical data.';
+--
+-- A later, separately approved destructive migration may remove the column:
+-- ALTER TABLE public.documents DROP COLUMN retention_expiry;

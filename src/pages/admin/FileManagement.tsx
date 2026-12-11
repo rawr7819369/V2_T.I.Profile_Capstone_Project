@@ -294,13 +294,12 @@ export default function FileManagement() {
     try {
       await archiveDocument(
         docId,
-        5,
         userProfile.uid
       )
 
       addToast(
         'success',
-        'Document archived with 5-year retention.'
+        'Document archived.'
       )
     } catch (error) {
       console.error(

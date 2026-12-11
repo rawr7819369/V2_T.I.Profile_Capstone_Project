@@ -30,8 +30,8 @@ export default function DepartmentSettings() {
           <input className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-amber-400 dark:border-slate-700 dark:bg-slate-800" defaultValue="2 GB" />
         </label>
         <label className="space-y-2 text-sm">
-          <span className="font-semibold text-slate-700 dark:text-slate-200">File Retention Policy</span>
-          <input className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-amber-400 dark:border-slate-700 dark:bg-slate-800" defaultValue="7 years" />
+          <span className="font-semibold text-slate-700 dark:text-slate-200">Archive Policy</span>
+          <input className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-amber-400 dark:border-slate-700 dark:bg-slate-800" defaultValue="Keep indefinitely" />
         </label>
         <label className="space-y-2 text-sm">
           <span className="font-semibold text-slate-700 dark:text-slate-200">Department Color Label</span>

@@ -164,8 +164,6 @@ function transformRow(row: Record<string, unknown>): InstitutionDocument {
     archivedBy: asString(row.archived_by),
     archivedAt: asString(row.archived_at),
 
-    retentionExpiry: asString(row.retention_expiry),
-
     ocrApprovedBy: asString(row.ocr_approved_by),
     ocrApprovedAt: asString(row.ocr_approved_at),
 

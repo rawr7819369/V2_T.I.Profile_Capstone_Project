@@ -37,7 +37,6 @@ interface SupabaseDocumentRow {
   approved_at: string | null
   archived_by: string | null
   archived_at: string | null
-  retention_expiry: string | null
 }
 
 function asString(value: unknown): string {
@@ -136,7 +135,6 @@ function mapSupabaseDocument(row: SupabaseDocumentRow): InstitutionDocument {
     approvedAt: row.approved_at || null,
     archivedBy: row.archived_by || undefined,
     archivedAt: row.archived_at || null,
-    retentionExpiry: row.retention_expiry || null,
     ocrApprovedBy: undefined,
     ocrApprovedAt: null,
     history,
@@ -200,7 +198,6 @@ function mapSupabaseDocument(row: SupabaseDocumentRow): InstitutionDocument {
 
     archivedAt: row.archived_at || null,
 
-    retentionExpiry: row.retention_expiry || null,
 
     ocrApprovedBy: undefined,
 
