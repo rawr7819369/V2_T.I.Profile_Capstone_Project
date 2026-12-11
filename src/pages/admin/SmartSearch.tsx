@@ -23,13 +23,14 @@ import {
 } from 'lucide-react'
 
 import AdminLayout from '../../layouts/AdminLayout'
-import { useAdminDocuments } from '../../hooks/useAdminDocuments'
-import type { InstitutionDocument } from '../../supabase/documents'
+import {
+  searchDocuments,
+  type InstitutionDocument,
+} from '../../supabase/documents'
 import { openStoredDocument } from '../../utils/openStoredDocument'
 import {
   getDisplayName,
   getSecondaryTitle,
-  normalizeForCompare,
 } from '../../utils/fileNames'
 
 type ViewMode = 'list' | 'grid'
@@ -150,73 +151,6 @@ function getSearchTerms(query: string): string[] {
   )
 }
 
-function getSearchableText(doc: InstitutionDocument): string {
-  return [
-    getDisplayName(doc),
-    doc.metadata?.title ?? '',
-    doc.metadata?.category ?? '',
-    ...(doc.metadata?.tags ?? []),
-    doc.extractedText ?? '',
-  ]
-    .join(' ')
-    .toLocaleLowerCase()
-}
-
-
-
-function matchesSearch(
-  doc: InstitutionDocument,
-  query: string,
-): boolean {
-  const normalizedQuery = query
-    .toLocaleLowerCase()
-    .trim()
-    .replace(/\s+/g, ' ')
-
-  if (!normalizedQuery) return true
-
-  const searchableText = getSearchableText(doc)
-    .toLocaleLowerCase()
-    .replace(/\s+/g, ' ')
-
-  // Require the entire search phrase to appear consecutively.
-  return (
-    normalizeForCompare(getDisplayName(doc)).includes(
-      normalizeForCompare(normalizedQuery),
-    ) || searchableText.includes(normalizedQuery)
-  )
-}
-
-function scoreDoc(
-  doc: InstitutionDocument,
-  query: string,
-): number {
-  if (!query.trim()) {
-    return safeMillis(doc.uploadedAt)
-  }
-
-  const terms = getSearchTerms(query)
-  const title = (doc.metadata?.title ?? '').toLowerCase()
-  const fileName = normalizeForCompare(getDisplayName(doc))
-  const category = (doc.metadata?.category ?? '').toLowerCase()
-  const tags = (doc.metadata?.tags ?? [])
-    .join(' ')
-    .toLowerCase()
-  const extractedText = (doc.extractedText ?? '').toLowerCase()
-
-  let score = 0
-
-  for (const term of terms) {
-    if (title.includes(term)) score += 100
-    if (fileName.includes(normalizeForCompare(term))) score += 80
-    if (tags.includes(term)) score += 60
-    if (category.includes(term)) score += 40
-    if (extractedText.includes(term)) score += 20
-  }
-
-  return score
-}
-
 function Highlight({
   text,
   query,
@@ -260,8 +194,6 @@ function Highlight({
 }
 
 export default function SmartSearch() {
-  const { docs, loading, connected } = useAdminDocuments()
-
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [viewMode, setViewMode] = useState<ViewMode>('list')
@@ -277,8 +209,57 @@ export default function SmartSearch() {
   const [openingDocument, setOpeningDocument] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
+  const [results, setResults] = useState<InstitutionDocument[]>([])
+  const [totalResults, setTotalResults] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [searchError, setSearchError] = useState('')
 
   const inputRef = useRef<HTMLInputElement>(null)
+
+  const updateQuery = (value: string) => {
+    setCurrentPage(1)
+    setLoading(true)
+    setQuery(value)
+  }
+
+  const updateStatusFilter = (value: StatusFilter) => {
+    setCurrentPage(1)
+    setLoading(true)
+    setStatusFilter(value)
+  }
+
+  const updateOcrOnly = (value: boolean) => {
+    setCurrentPage(1)
+    setLoading(true)
+    setOcrOnly(value)
+  }
+
+  const updateDateFrom = (value: string) => {
+    setCurrentPage(1)
+    setLoading(true)
+    setDateFrom(value)
+  }
+
+  const updateDateTo = (value: string) => {
+    setCurrentPage(1)
+    setLoading(true)
+    setDateTo(value)
+  }
+
+  const clearSearchFilters = () => {
+    setCurrentPage(1)
+    setLoading(true)
+    setQuery('')
+    setStatusFilter('all')
+    setOcrOnly(false)
+    setDateFrom('')
+    setDateTo('')
+  }
+
+  const changePage = (page: number) => {
+    setLoading(true)
+    setCurrentPage(page)
+  }
 
   useEffect(() => {
     const timer = setTimeout(
@@ -317,74 +298,55 @@ export default function SmartSearch() {
     }
   }, [cmdOpen])
 
-  // Reset pagination whenever search or filters change.
   useEffect(() => {
-    setCurrentPage(1)
-  }, [
-    debouncedQuery,
-    statusFilter,
-    ocrOnly,
-    dateFrom,
-    dateTo,
-  ])
+    let active = true
+    void Promise.resolve().then(async () => {
+      if (!active) return
+      setLoading(true)
+      setSearchError('')
 
-  const results = useMemo(() => {
-    let list = [...docs]
-
-    if (statusFilter !== 'all') {
-      list = list.filter(doc => doc.status === statusFilter)
-    }
-
-    if (ocrOnly) {
-      list = list.filter(doc => doc.ocrProcessed)
-    }
-
-    if (debouncedQuery.trim()) {
-      list = list.filter(doc =>
-        matchesSearch(doc, debouncedQuery),
-      )
-    }
-
-    if (dateFrom || dateTo) {
-      list = list.filter(doc => {
-        const uploadedMillis = safeMillis(doc.uploadedAt)
-
-        if (!uploadedMillis) return false
-
-        const docDate = new Date(uploadedMillis)
-
-        if (dateFrom) {
-          const fromDate = new Date(`${dateFrom}T00:00:00`)
-
-          if (docDate < fromDate) return false
+      try {
+        const result = await searchDocuments(debouncedQuery, {
+          page: currentPage,
+          pageSize: DOCUMENTS_PER_PAGE,
+          matchAllTerms: true,
+          status: statusFilter,
+          ocrOnly,
+          dateFrom,
+          dateTo,
+        })
+        if (!active) return
+        const pages = Math.max(
+          1,
+          Math.ceil(result.total / DOCUMENTS_PER_PAGE),
+        )
+        if (currentPage > pages) {
+          setCurrentPage(pages)
+          return
         }
-
-        if (dateTo) {
-          const toDate = new Date(`${dateTo}T23:59:59.999`)
-
-          if (docDate > toDate) return false
-        }
-
-        return true
-      })
-    }
-
-    list.sort((a, b) => {
-      const relevanceDifference =
-        scoreDoc(b, debouncedQuery) -
-        scoreDoc(a, debouncedQuery)
-
-      if (relevanceDifference !== 0) {
-        return relevanceDifference
+        setResults(result.documents)
+        setTotalResults(result.total)
+      } catch (error) {
+        if (!active) return
+        console.error('[SmartSearch] Search failed:', error)
+        setResults([])
+        setTotalResults(0)
+        setSearchError(
+          error instanceof Error
+            ? error.message
+            : 'Unable to search documents. Please try again.',
+        )
+      } finally {
+        if (active) setLoading(false)
       }
-
-      return safeMillis(b.uploadedAt) - safeMillis(a.uploadedAt)
     })
 
-    return list
+    return () => {
+      active = false
+    }
   }, [
-    docs,
     debouncedQuery,
+    currentPage,
     statusFilter,
     ocrOnly,
     dateFrom,
@@ -393,36 +355,22 @@ export default function SmartSearch() {
 
   const totalPages = Math.max(
     1,
-    Math.ceil(results.length / DOCUMENTS_PER_PAGE),
+    Math.ceil(totalResults / DOCUMENTS_PER_PAGE),
   )
 
-  const paginatedResults = useMemo(() => {
-    const startIndex = (currentPage - 1) * DOCUMENTS_PER_PAGE
-
-    return results.slice(
-      startIndex,
-      startIndex + DOCUMENTS_PER_PAGE,
-    )
-  }, [results, currentPage])
-
-  // Keep the current page valid when documents are removed or updated.
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages)
-    }
-  }, [currentPage, totalPages])
+  const paginatedResults = results
 
   const suggestions = useMemo(() => {
     const tags = new Set<string>()
 
-    docs.forEach(doc => {
+    results.forEach(doc => {
       doc.metadata?.tags?.forEach(tag => {
         if (tag.trim()) tags.add(tag)
       })
     })
 
     return Array.from(tags).slice(0, 5)
-  }, [docs])
+  }, [results])
 
   const openDocument = async (doc: InstitutionDocument) => {
     setViewError('')
@@ -443,13 +391,13 @@ export default function SmartSearch() {
   }
 
   const firstResult =
-    results.length === 0
+    totalResults === 0
       ? 0
       : (currentPage - 1) * DOCUMENTS_PER_PAGE + 1
 
   const lastResult = Math.min(
     currentPage * DOCUMENTS_PER_PAGE,
-    results.length,
+    totalResults,
   )
 
   return (
@@ -592,7 +540,7 @@ export default function SmartSearch() {
                   <input
                     ref={inputRef}
                     value={query}
-                    onChange={event => setQuery(event.target.value)}
+                    onChange={event => updateQuery(event.target.value)}
                     placeholder="Search document names or OCR words..."
                     className="w-full border-none bg-transparent text-sm outline-none dark:text-white"
                     onKeyDown={event => {
@@ -619,7 +567,7 @@ export default function SmartSearch() {
                           key={tag}
                           type="button"
                           onClick={() => {
-                            setQuery(tag)
+                            updateQuery(tag)
                             setCmdOpen(false)
                           }}
                           className="rounded-xl bg-blue-50 px-3 py-1.5 text-sm text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300"
@@ -657,18 +605,9 @@ export default function SmartSearch() {
 
             <div className="flex items-center gap-2">
               <span
-                className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
-                  connected
-                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                }`}
+                className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
               >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    connected ? 'animate-pulse bg-emerald-500' : 'bg-slate-400'
-                  }`}
-                />
-                {connected ? 'Live' : 'Connecting…'}
+                10 results per page
               </span>
 
               <button
@@ -689,7 +628,7 @@ export default function SmartSearch() {
 
           <input
             value={query}
-            onChange={event => setQuery(event.target.value)}
+            onChange={event => updateQuery(event.target.value)}
             placeholder="Type any word found in a document..."
             aria-label="Search documents and OCR text"
             className="w-full rounded-2xl border border-slate-200 bg-white/90 py-3.5 pl-12 pr-12 text-sm shadow-sm outline-none focus:border-blue-400 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-100"
@@ -698,7 +637,7 @@ export default function SmartSearch() {
           {query && (
             <button
               type="button"
-              onClick={() => setQuery('')}
+              onClick={() => updateQuery('')}
               aria-label="Clear search"
               className="absolute right-4 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:text-slate-600"
             >
@@ -716,7 +655,7 @@ export default function SmartSearch() {
               <button
                 key={tag}
                 type="button"
-                onClick={() => setQuery(tag)}
+                onClick={() => updateQuery(tag)}
                 className="rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300"
               >
                 {tag}
@@ -736,7 +675,7 @@ export default function SmartSearch() {
             ) : (
               <>
                 <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                  {results.length} result{results.length !== 1 ? 's' : ''}
+                  {totalResults} result{totalResults !== 1 ? 's' : ''}
                   {debouncedQuery && (
                     <span className="ml-1 font-normal text-slate-500">
                       for "{debouncedQuery}"
@@ -745,8 +684,8 @@ export default function SmartSearch() {
                 </p>
 
                 <p className="mt-1 text-xs text-slate-500">
-                  {results.length > 0
-                    ? `Showing ${firstResult}–${lastResult} of ${results.length} · 10 documents per page`
+                  {totalResults > 0
+                    ? `Showing ${firstResult}–${lastResult} of ${totalResults} · 10 documents per page`
                     : 'Search across available OCR text and metadata'}
                 </p>
               </>
@@ -823,7 +762,7 @@ export default function SmartSearch() {
                   <button
                     key={status}
                     type="button"
-                    onClick={() => setStatusFilter(status)}
+                    onClick={() => updateStatusFilter(status)}
                     className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
                       statusFilter === status
                         ? 'bg-blue-600 text-white'
@@ -844,7 +783,7 @@ export default function SmartSearch() {
                   type="date"
                   aria-label="Start date"
                   value={dateFrom}
-                  onChange={event => setDateFrom(event.target.value)}
+                  onChange={event => updateDateFrom(event.target.value)}
                   className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
 
@@ -854,7 +793,7 @@ export default function SmartSearch() {
                   type="date"
                   aria-label="End date"
                   value={dateTo}
-                  onChange={event => setDateTo(event.target.value)}
+                  onChange={event => updateDateTo(event.target.value)}
                   className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
@@ -863,7 +802,7 @@ export default function SmartSearch() {
                 <input
                   type="checkbox"
                   checked={ocrOnly}
-                  onChange={event => setOcrOnly(event.target.checked)}
+                  onChange={event => updateOcrOnly(event.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                 />
 
@@ -875,13 +814,7 @@ export default function SmartSearch() {
 
               <button
                 type="button"
-                onClick={() => {
-                  setStatusFilter('all')
-                  setOcrOnly(false)
-                  setDateFrom('')
-                  setDateTo('')
-                  setQuery('')
-                }}
+                onClick={clearSearchFilters}
                 className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
               >
                 Clear filters
@@ -898,7 +831,11 @@ export default function SmartSearch() {
               Loading documents...
             </p>
           </div>
-        ) : results.length === 0 ? (
+        ) : searchError ? (
+          <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            Search failed: {searchError}
+          </div>
+        ) : totalResults === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white/80 px-4 py-20 text-center shadow-sm dark:border-slate-700 dark:bg-slate-900/80">
             <Search className="h-12 w-12 text-slate-300" />
 
@@ -913,13 +850,7 @@ export default function SmartSearch() {
             {(query || statusFilter !== 'all' || ocrOnly || dateFrom || dateTo) && (
               <button
                 type="button"
-                onClick={() => {
-                  setQuery('')
-                  setStatusFilter('all')
-                  setOcrOnly(false)
-                  setDateFrom('')
-                  setDateTo('')
-                }}
+                onClick={clearSearchFilters}
                 className="mt-3 text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
               >
                 Clear search and filters
@@ -996,43 +927,13 @@ export default function SmartSearch() {
                           )}
                         </div>
 
-                        {doc.extractedText && debouncedQuery && (
-                          <div className="mt-2 rounded-xl bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                            <p className="mb-1 font-medium text-slate-500 dark:text-slate-400">
-                              Matching OCR content
-                            </p>
-
-                            <Highlight
-                              text={(() => {
-                                const text = doc.extractedText ?? ''
-                                const terms = getSearchTerms(debouncedQuery)
-                                const lowerText = text.toLowerCase()
-                                const firstMatch = terms
-                                  .map(term => lowerText.indexOf(term))
-                                  .filter(index => index >= 0)
-                                  .sort((a, b) => a - b)[0]
-
-                                if (firstMatch === undefined) {
-                                  return text.substring(0, 200)
-                                }
-
-                                const start = Math.max(0, firstMatch - 70)
-                                const end = Math.min(text.length, firstMatch + 160)
-
-                                return `${start > 0 ? '…' : ''}${text.substring(start, end)}${end < text.length ? '…' : ''}`
-                              })()}
-                              query={debouncedQuery}
-                            />
-                          </div>
-                        )}
-
                         {doc.metadata?.tags && doc.metadata.tags.length > 0 && (
                           <div className="mt-2 flex flex-wrap gap-1">
                             {doc.metadata.tags.slice(0, 4).map(tag => (
                               <button
                                 key={tag}
                                 type="button"
-                                onClick={() => setQuery(tag)}
+                                onClick={() => updateQuery(tag)}
                                 className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-500 hover:bg-blue-100 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
                               >
                                 <Tag className="h-3 w-3" />
@@ -1072,7 +973,7 @@ export default function SmartSearch() {
                 </span>{' '}
                 of{' '}
                 <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  {results.length}
+                  {totalResults}
                 </span>{' '}
                 documents
               </p>
@@ -1082,7 +983,7 @@ export default function SmartSearch() {
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() =>
-                    setCurrentPage(page => Math.max(1, page - 1))
+                    changePage(Math.max(1, currentPage - 1))
                   }
                   className="flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
@@ -1108,7 +1009,7 @@ export default function SmartSearch() {
 
                       <button
                         type="button"
-                        onClick={() => setCurrentPage(page)}
+                        onClick={() => changePage(page)}
                         aria-current={currentPage === page ? 'page' : undefined}
                         className={`min-w-10 rounded-xl px-3 py-2 text-sm font-medium transition ${
                           currentPage === page
@@ -1125,9 +1026,7 @@ export default function SmartSearch() {
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() =>
-                    setCurrentPage(page =>
-                      Math.min(totalPages, page + 1),
-                    )
+                    changePage(Math.min(totalPages, currentPage + 1))
                   }
                   className="flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                 >

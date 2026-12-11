@@ -1,6 +1,7 @@
 import { supabase } from './config'
 import { normalizeDepartmentId } from '../utils/department'
 import { getDisplayName } from '../utils/fileNames'
+import { escapeSearchTerm } from '../utils/searchTerms'
 
 const TABLE_NAME = 'documents'
 
@@ -775,6 +776,7 @@ export async function getDepartmentDocuments(
 export async function getUserDocuments(
   userId: string,
   departmentId?: string,
+  includeExtractedText = true,
 ): Promise<InstitutionDocument[]> {
   if (!userId.trim()) return []
 
@@ -852,9 +854,13 @@ export async function getUserDocuments(
     )
   }
 
+  const selectedColumns = includeExtractedText
+    ? '*'
+    : SEARCH_DOCUMENT_COLUMNS
+
   const { data, error } = await supabase
     .from(TABLE_NAME)
-    .select('*')
+    .select(selectedColumns)
     .or(visibilityConditions.join(','))
     .order('uploaded_at', { ascending: false })
 
@@ -921,35 +927,212 @@ export async function getDocumentsByStatus(
   )
 }
 
+export const SEARCH_DOCUMENT_COLUMNS = [
+  'id',
+  'file_name',
+  'file_type',
+  'file_size',
+  'storage_path',
+  'admin_file_url',
+  'uploaded_at',
+  'updated_at',
+  'department_id',
+  'status',
+  'ocr_processed',
+  'metadata',
+].join(', ')
+
+export interface SearchDocumentsOptions {
+  page?: number
+  pageSize?: number
+  matchAllTerms?: boolean
+  status?: string
+  ocrOnly?: boolean
+  dateFrom?: string
+  dateTo?: string
+  departmentId?: string
+  format?: 'PDF' | 'JPG / JPEG' | 'PNG'
+  staffUserId?: string
+  staffDepartmentId?: string
+}
+
+export interface SearchDocumentsPage {
+  documents: InstitutionDocument[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+function toLocalDateBoundary(value: string, endOfDay: boolean): string | undefined {
+  if (!value) return undefined
+
+  const parsed = new Date(
+    `${value}T${endOfDay ? '23:59:59.999' : '00:00:00'}`,
+  )
+
+  return Number.isNaN(parsed.getTime())
+    ? undefined
+    : parsed.toISOString()
+}
+
 export async function searchDocuments(
   searchQuery: string,
-): Promise<InstitutionDocument[]> {
-  const query = searchQuery.trim()
-  if (!query) return []
+  options: SearchDocumentsOptions = {},
+): Promise<SearchDocumentsPage> {
+  const page = Math.max(1, Math.floor(options.page ?? 1))
+  const pageSize = Math.min(
+    100,
+    Math.max(1, Math.floor(options.pageSize ?? 10)),
+  )
 
-  const escaped = query.replace(/[%_]/g, '\\$&')
-
-  const { data, error } = await supabase
+  let request = supabase
     .from(TABLE_NAME)
-    .select('*')
-    .or(
-      `extracted_text.ilike.%${escaped}%,file_name.ilike.%${escaped}%,metadata->>title.ilike.%${escaped}%`,
-    )
+    .select(SEARCH_DOCUMENT_COLUMNS, { count: 'exact' })
     .order('uploaded_at', { ascending: false })
 
-  if (error) {
-    console.error(
-      '[documents] Error searching documents:',
-      error,
+  const trimmedSearchQuery = searchQuery.trim()
+  const terms = options.matchAllTerms
+    ? trimmedSearchQuery.split(/\s+/).filter(Boolean)
+    : trimmedSearchQuery
+      ? [trimmedSearchQuery]
+      : []
+
+  for (const rawTerm of terms) {
+    const term = escapeSearchTerm(rawTerm)
+    request = request.or(
+      [
+        `extracted_text.ilike.%${term}%`,
+        `file_name.ilike.%${term}%`,
+        `department_id.ilike.%${term}%`,
+        `metadata->>title.ilike.%${term}%`,
+        `metadata->>subject.ilike.%${term}%`,
+        `metadata->>referenceNumber.ilike.%${term}%`,
+        `metadata->>memorandumNo.ilike.%${term}%`,
+        `metadata->>communicationNo.ilike.%${term}%`,
+        `metadata->>sender.ilike.%${term}%`,
+        `metadata->>from.ilike.%${term}%`,
+        `metadata->>sourceOffice.ilike.%${term}%`,
+        `metadata->>author.ilike.%${term}%`,
+        `metadata->>recipient.ilike.%${term}%`,
+        `metadata->>category.ilike.%${term}%`,
+        `metadata->>tags.ilike.%${term}%`,
+        `metadata->extractedFields->>subject.ilike.%${term}%`,
+        `metadata->extractedFields->>referenceNumber.ilike.%${term}%`,
+        `metadata->extractedFields->>memorandumNo.ilike.%${term}%`,
+        `metadata->extractedFields->>author.ilike.%${term}%`,
+        `metadata->extractedFields->>from.ilike.%${term}%`,
+        `metadata->extractedFields->>to.ilike.%${term}%`,
+      ].join(','),
     )
+  }
+
+  if (options.status && options.status !== 'all') {
+    request = request.eq('status', options.status)
+  }
+
+  if (options.ocrOnly) {
+    request = request.eq('ocr_processed', true)
+  }
+
+  if (options.departmentId) {
+    request = request.eq('department_id', options.departmentId)
+  }
+
+  const from = toLocalDateBoundary(options.dateFrom ?? '', false)
+  const to = toLocalDateBoundary(options.dateTo ?? '', true)
+
+  if (from) request = request.gte('uploaded_at', from)
+  if (to) request = request.lte('uploaded_at', to)
+
+  if (options.format === 'PDF') {
+    request = request.or(
+      'file_name.ilike.%.pdf,file_type.eq.application/pdf',
+    )
+  } else if (options.format === 'JPG / JPEG') {
+    request = request.or(
+      'file_name.ilike.%.jpg,file_name.ilike.%.jpeg,file_type.eq.image/jpeg',
+    )
+  } else if (options.format === 'PNG') {
+    request = request.or(
+      'file_name.ilike.%.png,file_type.eq.image/png',
+    )
+  }
+
+  if (options.staffUserId) {
+    const normalizedDepartment = options.staffDepartmentId
+      ? normalizeDepartmentId(options.staffDepartmentId)
+      : ''
+    const visibilityConditions = [
+      `uploaded_by_uid.eq.${options.staffUserId}`,
+      'and(status.eq.Verified,is_public.eq.true)',
+      'and(status.eq.deleted,current_stage.eq.in_trash,is_public.eq.true)',
+    ]
+
+    if (normalizedDepartment) {
+      visibilityConditions.push(
+        `and(status.in.("Verified","Pending Verification"),department_id.eq.${normalizedDepartment})`,
+        `and(status.eq.deleted,current_stage.eq.in_trash,department_id.eq.${normalizedDepartment})`,
+      )
+
+      const { data: assignments, error: assignmentError } =
+        await supabase
+          .from('department_assignments')
+          .select(
+            'requesting_department, target_department, permission, status',
+          )
+          .eq('status', 'Active')
+          .eq('permission', 'view')
+
+      if (assignmentError) {
+        console.warn(
+          '[documents] Department Access lookup failed during search:',
+          assignmentError,
+        )
+      } else {
+        for (const assignment of assignments ?? []) {
+          const requestingDepartment = normalizeDepartmentId(
+            String(assignment.requesting_department ?? ''),
+          )
+          const targetDepartment = normalizeDepartmentId(
+            String(assignment.target_department ?? ''),
+          )
+
+          if (
+            requestingDepartment === normalizedDepartment &&
+            targetDepartment &&
+            targetDepartment !== normalizedDepartment
+          ) {
+            visibilityConditions.push(
+              `and(status.eq.Verified,department_id.eq.${targetDepartment})`,
+            )
+          }
+        }
+      }
+    }
+
+    request = request.or(visibilityConditions.join(','))
+  }
+
+  const { data, error, count } = await request.range(
+    (page - 1) * pageSize,
+    page * pageSize - 1,
+  )
+
+  if (error) {
+    console.error('[documents] Error searching documents:', error)
     throw error
   }
 
-  return (data || []).map((row) =>
-    transformToInstitutionDocument(
-      row as unknown as DocumentDatabaseRow,
+  return {
+    documents: (data ?? []).map(row =>
+      transformToInstitutionDocument(
+        row as unknown as DocumentDatabaseRow,
+      ),
     ),
-  )
+    total: count ?? 0,
+    page,
+    pageSize,
+  }
 }
 
 export async function updateDocumentMetadata(
@@ -2067,6 +2250,7 @@ export function subscribeToUserDocuments(
   userId: string,
   onUpdate: (documents: InstitutionDocument[]) => void,
   departmentId?: string,
+  includeExtractedText = true,
 ): () => void {
   let active = true
   let requestSequence = 0
@@ -2078,6 +2262,7 @@ export function subscribeToUserDocuments(
       const docs = await getUserDocuments(
         userId,
         departmentId,
+        includeExtractedText,
       )
 
       if (active && sequence === requestSequence) {

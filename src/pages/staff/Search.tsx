@@ -7,7 +7,6 @@ import {
   Eye,
   Calendar,
   Building,
-  Sparkles,
   ChevronDown,
   X,
   ChevronLeft,
@@ -17,6 +16,7 @@ import { useState, useEffect, useMemo } from 'react'
 import StaffLayout from '../../layouts/StaffLayout'
 import {
   subscribeToUserDocuments,
+  searchDocuments,
   type InstitutionDocument,
 } from '../../supabase/documents'
 import { useAuthContext } from '../../context/AuthContext'
@@ -24,18 +24,12 @@ import {
   downloadStoredDocument,
   openStoredDocument,
 } from '../../utils/openStoredDocument'
-import { getDisplayName, normalizeForCompare } from '../../utils/fileNames'
+import { getDisplayName } from '../../utils/fileNames'
 const DOCUMENTS_PER_PAGE = 10
 // Only these three format groups are supported.
 // JPG and JPEG are treated as one format.
-const ALLOWED_FORMATS = [
-  'PDF',
-  'JPG / JPEG',
-  'PNG',
-] as const
-type DocumentFormat = (typeof ALLOWED_FORMATS)[number]
+type DocumentFormat = 'PDF' | 'JPG / JPEG' | 'PNG'
 type FormatFilter = 'All' | DocumentFormat
-type AccessCategory = 'department' | 'general'
 function HighlightText({
   text,
   query,
@@ -76,124 +70,6 @@ function cleanString(value: unknown): string {
 }
 function normalizeDepartment(value: unknown): string {
   return cleanString(value).replace(/\s+/g, ' ').trim()
-}
-function getDepartmentAbbreviation(
-  department: unknown
-): string {
-  const value = normalizeDepartment(department)
-  if (!value) {
-    return ''
-  }
-  const normalized = value.toLowerCase()
-  const knownAbbreviations: Record<string, string> = {
-    ccs: 'CCS',
-    cba: 'CBA',
-    coe: 'COE',
-    cea: 'CEA',
-    cas: 'CAS',
-    shs: 'SHS',
-    reg: 'REG',
-    registrar: 'REG',
-    'registrar office': 'REG',
-    'general campus': '',
-    institution: '',
-    'general institution': '',
-  }
-  if (knownAbbreviations[normalized] !== undefined) {
-    return knownAbbreviations[normalized]
-  }
-  // Handles CCS(College of Computer Studies).
-  const abbreviationMatch = value.match(
-    /^([A-Za-z]{2,6})\s*\(/
-  )
-  if (abbreviationMatch) {
-    return abbreviationMatch[1].toUpperCase()
-  }
-  const words = value
-    .replace(/[()]/g, ' ')
-    .split(/[\s-]+/)
-    .filter(Boolean)
-  const meaningfulWords = words.filter(
-    word =>
-      !['of', 'the', 'and', 'for'].includes(
-        word.toLowerCase()
-      )
-  )
-  if (meaningfulWords.length === 0) {
-    return ''
-  }
-  if (
-    meaningfulWords.length === 1 &&
-    meaningfulWords[0].length <= 5
-  ) {
-    return meaningfulWords[0].toUpperCase()
-  }
-  return meaningfulWords
-    .map(word => word[0])
-    .join('')
-    .toUpperCase()
-}
-function getRecord(
-  value: unknown
-): Record<string, unknown> {
-  return value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
-}
-function getDocumentAccessCategory(
-  doc: InstitutionDocument
-): AccessCategory {
-  const document = doc as InstitutionDocument & {
-    suggestedAccessLevel?: unknown
-    suggested_access_level?: unknown
-  }
-  const metadata = getRecord(doc.metadata)
-  const extractedFields = getRecord(
-    metadata.extractedFields
-  )
-  const rawAccessLevel = [
-    metadata.suggestedAccessLevel,
-    metadata.suggested_access_level,
-    metadata.accessLevel,
-    metadata.access_level,
-    extractedFields.suggestedAccessLevel,
-    extractedFields.suggested_access_level,
-    extractedFields.accessLevel,
-    extractedFields.access_level,
-    document.suggestedAccessLevel,
-    document.suggested_access_level,
-  ]
-    .map(cleanString)
-    .find(Boolean)
-    ?.toLowerCase()
-    .replace(/[_\s]+/g, '-')
-  if (
-    rawAccessLevel === 'public' ||
-    rawAccessLevel === 'general' ||
-    rawAccessLevel === 'general-institution' ||
-    rawAccessLevel === 'institution-wide' ||
-    rawAccessLevel === 'general-departments'
-  ) {
-    return 'general'
-  }
-  return 'department'
-}
-function getCategoryLabel(
-  doc: InstitutionDocument,
-  staffDepartment: string
-): string {
-  const category = getDocumentAccessCategory(doc)
-  if (category === 'general') {
-    return 'General Institution'
-  }
-  const abbreviation = getDepartmentAbbreviation(
-    staffDepartment
-  )
-  return abbreviation
-    ? `Department-Specific (${abbreviation})`
-    : 'Department-Specific'
 }
 /**
  * Supported document formats:
@@ -291,9 +167,6 @@ function getRelativeTime(
 }
 export default function StaffSearch() {
   const { userProfile } = useAuthContext()
-  const staffDepartment = normalizeDepartment(
-    userProfile?.department
-  )
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedDept, setSelectedDept] = useState('All')
   const [selectedDocType, setSelectedDocType] =
@@ -307,25 +180,99 @@ export default function StaffSearch() {
   const [fileError, setFileError] = useState('')
   const [failedViewDocument, setFailedViewDocument] =
     useState<InstitutionDocument | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchError, setSearchError] = useState('')
+  const [debouncedSearchQuery, setDebouncedSearchQuery] =
+    useState('')
+  const [searchResults, setSearchResults] = useState<
+    InstitutionDocument[]
+  >([])
+  const [totalResults, setTotalResults] = useState(0)
   const [currentPage, setCurrentPage] = useState(1)
   useEffect(() => {
-    if (!userProfile?.uid) {
-      setDocuments([])
-      setLoading(false)
-      return
-    }
-    setLoading(true)
+    if (!userProfile?.uid) return
     const unsubscribe = subscribeToUserDocuments(
       userProfile.uid,
       docs => {
         setDocuments(docs)
         setLoading(false)
       },
-      userProfile.department?.toLowerCase()
+      userProfile.department?.toLowerCase(),
+      false
     )
     return () => unsubscribe()
   }, [userProfile?.uid, userProfile?.department])
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedSearchQuery(searchQuery),
+      250,
+    )
+
+    return () => window.clearTimeout(timer)
+  }, [searchQuery])
+  useEffect(() => {
+    if (!userProfile?.uid) return
+
+    let active = true
+    void Promise.resolve().then(async () => {
+      if (!active) return
+      setSearchLoading(true)
+      setSearchError('')
+
+      try {
+        const result = await searchDocuments(debouncedSearchQuery, {
+          page: currentPage,
+          pageSize: DOCUMENTS_PER_PAGE,
+          matchAllTerms: true,
+          departmentId:
+            selectedDept === 'All' ? undefined : selectedDept,
+          format:
+            selectedDocType === 'All' ? undefined : selectedDocType,
+          dateFrom,
+          dateTo,
+          staffUserId: userProfile.uid,
+          staffDepartmentId: userProfile.department?.toLowerCase(),
+        })
+        if (!active) return
+        const pages = Math.max(
+          1,
+          Math.ceil(result.total / DOCUMENTS_PER_PAGE),
+        )
+        if (currentPage > pages) {
+          setCurrentPage(pages)
+          return
+        }
+        setSearchResults(result.documents)
+        setTotalResults(result.total)
+      } catch (error) {
+        if (!active) return
+        console.error('[StaffSearch] Search failed:', error)
+        setSearchResults([])
+        setTotalResults(0)
+        setSearchError(
+          error instanceof Error
+            ? error.message
+            : 'Unable to search documents. Please try again.',
+        )
+      } finally {
+        if (active) setSearchLoading(false)
+      }
+    })
+
+    return () => {
+      active = false
+    }
+  }, [
+    debouncedSearchQuery,
+    currentPage,
+    selectedDept,
+    selectedDocType,
+    dateFrom,
+    dateTo,
+    userProfile?.uid,
+    userProfile?.department,
+  ])
   /**
    * Only PDF, JPG/JPEG, and PNG files are shown.
    * Excel, Word, TXT, and other formats are excluded.
@@ -353,150 +300,18 @@ export default function StaffSearch() {
       uniqueDepartments.values()
     ).sort((a, b) => a.localeCompare(b))
   }, [supportedDocuments])
-  const filteredDocs = useMemo(() => {
-    let filtered = [...supportedDocuments]
-    // Department filter.
-    if (selectedDept !== 'All') {
-      filtered = filtered.filter(
-        doc =>
-          normalizeDepartment(doc.departmentId)
-            .toLowerCase() === selectedDept.toLowerCase()
-      )
-    }
-    // Format filter.
-    // JPG and JPEG are combined into one selection.
-    if (selectedDocType !== 'All') {
-      filtered = filtered.filter(
-        doc =>
-          getDocumentFormat(doc) === selectedDocType
-      )
-    }
-    // Date From filter.
-    if (dateFrom) {
-      const fromDate = new Date(
-        `${dateFrom}T00:00:00`
-      )
-      filtered = filtered.filter(doc => {
-        if (!doc.uploadedAt) {
-          return false
-        }
-        const uploadedDate = new Date(
-          doc.uploadedAt
-        )
-        return (
-          !Number.isNaN(uploadedDate.getTime()) &&
-          uploadedDate >= fromDate
-        )
-      })
-    }
-    // Date To filter.
-    if (dateTo) {
-      const toDate = new Date(
-        `${dateTo}T23:59:59.999`
-      )
-      filtered = filtered.filter(doc => {
-        if (!doc.uploadedAt) {
-          return false
-        }
-        const uploadedDate = new Date(
-          doc.uploadedAt
-        )
-        return (
-          !Number.isNaN(uploadedDate.getTime()) &&
-          uploadedDate <= toDate
-        )
-      })
-    }
-    // Keyword search.
-    if (searchQuery.trim()) {
-      const query = searchQuery
-        .toLowerCase()
-        .trim()
-      filtered = filtered.filter(doc => {
-        const metadata = getRecord(doc.metadata)
-        const extractedFields = getRecord(
-          metadata.extractedFields
-        )
-        const category = getCategoryLabel(
-          doc,
-          staffDepartment
-        )
-        const tags = Array.isArray(metadata.tags)
-          ? metadata.tags
-              .filter(
-                (tag): tag is string =>
-                  typeof tag === 'string'
-              )
-              .join(' ')
-          : ''
-        const searchableValues = [
-          metadata.title,
-          metadata.subject,
-          metadata.referenceNumber,
-          metadata.memorandumNo,
-          metadata.communicationNo,
-          metadata.sender,
-          metadata.from,
-          metadata.sourceOffice,
-          metadata.author,
-          metadata.recipient,
-          extractedFields.subject,
-          extractedFields.referenceNumber,
-          extractedFields.memorandumNo,
-          extractedFields.author,
-          extractedFields.from,
-          extractedFields.to,
-          getDisplayName(doc),
-          normalizeForCompare(getDisplayName(doc)),
-          doc.extractedText,
-          doc.departmentId,
-          category,
-          tags,
-        ]
-        return searchableValues.some(value =>
-          cleanString(value)
-            .toLowerCase()
-            .includes(query)
-        )
-      })
-    }
-    return filtered
-  }, [
-    supportedDocuments,
-    selectedDept,
-    selectedDocType,
-    dateFrom,
-    dateTo,
-    searchQuery,
-    staffDepartment,
-  ])
-  const totalPages = Math.ceil(
-    filteredDocs.length / DOCUMENTS_PER_PAGE
+  const filteredDocs = searchResults
+  const totalPages = Math.max(
+    1,
+    Math.ceil(totalResults / DOCUMENTS_PER_PAGE),
   )
-  useEffect(() => {
-    setCurrentPage(page => {
-      if (filteredDocs.length === 0) {
-        return 1
-      }
-      return Math.min(
-        page,
-        Math.max(
-          1,
-          Math.ceil(
-            filteredDocs.length / DOCUMENTS_PER_PAGE
-          )
-        )
-      )
-    })
-  }, [filteredDocs.length])
   const startIndex =
     (currentPage - 1) * DOCUMENTS_PER_PAGE
-  const endIndex =
-    startIndex + DOCUMENTS_PER_PAGE
-  const paginatedDocs = filteredDocs.slice(
-    startIndex,
-    endIndex
+  const endIndex = Math.min(
+    startIndex + DOCUMENTS_PER_PAGE,
+    totalResults,
   )
+  const paginatedDocs = filteredDocs
   const viewDocument = async (doc: InstitutionDocument) => {
     try {
       setFileError('')
@@ -529,6 +344,7 @@ export default function StaffSearch() {
     })
   }
   const clearDateFilters = () => {
+    setCurrentPage(1)
     setDateFrom('')
     setDateTo('')
   }
@@ -587,9 +403,10 @@ export default function StaffSearch() {
                   type="text"
                   placeholder="Search by keyword, OCR text, reference, title, category, or tags..."
                   value={searchQuery}
-                  onChange={event =>
+                  onChange={event => {
+                    setCurrentPage(1)
                     setSearchQuery(event.target.value)
-                  }
+                  }}
                   className="w-full rounded-2xl border border-slate-200 bg-white py-3.5 pl-12 pr-4 text-sm text-slate-900 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:ring-blue-400/20"
                 />
               </div>
@@ -598,9 +415,10 @@ export default function StaffSearch() {
                   <Filter className="h-4 w-4 text-slate-500" />
                   <select
                     value={selectedDept}
-                    onChange={event =>
+                    onChange={event => {
+                      setCurrentPage(1)
                       setSelectedDept(event.target.value)
-                    }
+                    }}
                     className="rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-sm text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                     aria-label="Filter by department"
                   >
@@ -620,11 +438,12 @@ export default function StaffSearch() {
                 {/* PDF, JPG/JPEG, and PNG only. */}
                 <select
                   value={selectedDocType}
-                  onChange={event =>
+                  onChange={event => {
+                    setCurrentPage(1)
                     setSelectedDocType(
                       event.target.value as FormatFilter
                     )
-                  }
+                  }}
                   className="rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-sm text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                   aria-label="Filter by document format"
                 >
@@ -692,9 +511,10 @@ export default function StaffSearch() {
                         type="date"
                         value={dateFrom}
                         max={dateTo || undefined}
-                        onChange={event =>
+                        onChange={event => {
+                          setCurrentPage(1)
                           setDateFrom(event.target.value)
-                        }
+                        }}
                         className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-11 pr-4 text-sm text-slate-700 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:focus:ring-blue-400/20"
                       />
                     </div>
@@ -713,9 +533,10 @@ export default function StaffSearch() {
                         type="date"
                         min={dateFrom || undefined}
                         value={dateTo}
-                        onChange={event =>
+                        onChange={event => {
+                          setCurrentPage(1)
                           setDateTo(event.target.value)
-                        }
+                        }}
                         className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-11 pr-4 text-sm text-slate-700 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:focus:ring-blue-400/20"
                       />
                     </div>
@@ -775,23 +596,28 @@ export default function StaffSearch() {
             <span>
               Found{' '}
               <strong className="text-slate-900 dark:text-white">
-                {filteredDocs.length}
+                {totalResults}
               </strong>{' '}
               matching documents
             </span>
             <span className="text-xs">
-              {filteredDocs.length > 0
+              {totalResults > 0
                 ? `Page ${currentPage} of ${totalPages}`
                 : 'Showing accessible staff files'}
             </span>
           </div>
-          {loading ? (
+          {searchError && (
+            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              Search failed: {searchError}
+            </div>
+          )}
+          {searchLoading || (loading && documents.length === 0) ? (
             <div className="flex items-center justify-center py-12">
               <div className="text-slate-500 dark:text-slate-400">
                 Loading documents...
               </div>
             </div>
-          ) : filteredDocs.length === 0 ? (
+          ) : totalResults === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white/80 py-12 shadow-sm dark:border-slate-700 dark:bg-slate-900/80">
               <FileText className="h-12 w-12 text-slate-300" />
               <p className="mt-4 text-slate-500 dark:text-slate-400">
@@ -840,23 +666,10 @@ export default function StaffSearch() {
                               {formatFileSize(doc.fileSize)}
                             </p>
                             <div className="mt-3 flex items-start gap-2 rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60">
-                              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-500" />
                               <p className="line-clamp-2 text-xs text-slate-600 dark:text-slate-300">
-                                <span className="font-medium text-slate-800 dark:text-slate-200">
-                                  OCR Extract:{' '}
-                                </span>
-                                <HighlightText
-                                  text={
-                                    doc.extractedText?.substring(
-                                      0,
-                                      150
-                                    ) || 'No text extracted'
-                                  }
-                                  query={searchQuery}
-                                />
-                                {doc.extractedText &&
-                                  doc.extractedText.length > 150 &&
-                                  '...'}
+                                {doc.ocrProcessed
+                                  ? 'Search includes this document’s OCR text; full extracted text is not loaded in the results list.'
+                                  : 'OCR text is not available for this document.'}
                               </p>
                             </div>
                           </div>
@@ -897,12 +710,12 @@ export default function StaffSearch() {
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
                       {Math.min(
                         endIndex,
-                        filteredDocs.length
+                        totalResults
                       )}
                     </span>{' '}
                     of{' '}
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      {filteredDocs.length}
+                      {totalResults}
                     </span>{' '}
                     documents
                   </div>

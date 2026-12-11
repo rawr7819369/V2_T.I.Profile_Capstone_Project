@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ChevronRight,
@@ -22,9 +22,10 @@ import AdminLayout from '../../layouts/AdminLayout'
 import { useAdminDocuments } from '../../hooks/useAdminDocuments'
 import { useAuthContext } from '../../context/AuthContext'
 import OpenDocumentButton from '../../components/files/OpenDocumentButton'
-import { getDisplayName, getSecondaryTitle, normalizeForCompare } from '../../utils/fileNames'
+import { getDisplayName, getSecondaryTitle } from '../../utils/fileNames'
 
 import {
+  searchDocuments,
   updateDocumentStatus,
   archiveDocument,
   deleteDocument,
@@ -103,12 +104,20 @@ function statusColor(status: string): string {
 
 export default function FileManagement() {
   const { userProfile } = useAuthContext()
-  const { docs, stats, loading, connected } = useAdminDocuments()
+  const { docs, stats, loading, connected } = useAdminDocuments({
+    searchProjection: true,
+  })
 
   const [viewMode, setViewMode] = useState<ViewMode>('list')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] =
     useState<StatusFilter>('all')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [searchResults, setSearchResults] = useState<InstitutionDocument[]>([])
+  const [totalResults, setTotalResults] = useState(0)
+  const [searchLoading, setSearchLoading] = useState(true)
+  const [searchError, setSearchError] = useState('')
 
   const [actionLoading, setActionLoading] =
     useState<Record<string, boolean>>({})
@@ -147,51 +156,74 @@ export default function FileManagement() {
     }, 4000)
   }
 
-  const filtered = useMemo(() => {
-    let list = [...docs]
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedSearch(search),
+      250,
+    )
+    return () => window.clearTimeout(timer)
+  }, [search])
 
-    if (statusFilter !== 'all') {
-      list = list.filter(
-        (document) => document.status === statusFilter
-      )
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(async () => {
+      if (!active) return
+      setSearchLoading(true)
+      setSearchError('')
+
+      try {
+        const result = await searchDocuments(debouncedSearch, {
+          page: currentPage,
+          pageSize: 10,
+          matchAllTerms: true,
+          status: statusFilter,
+        })
+        if (!active) return
+        const pages = Math.max(1, Math.ceil(result.total / 10))
+        if (currentPage > pages) {
+          setCurrentPage(pages)
+          return
+        }
+        setSearchResults(result.documents)
+        setTotalResults(result.total)
+      } catch (error) {
+        if (!active) return
+        console.error('[FileManagement] Search failed:', error)
+        setSearchResults([])
+        setTotalResults(0)
+        setSearchError(
+          error instanceof Error
+            ? error.message
+            : 'Unable to search files. Please try again.',
+        )
+      } finally {
+        if (active) setSearchLoading(false)
+      }
+    })
+    return () => {
+      active = false
     }
+  }, [debouncedSearch, statusFilter, currentPage, docs])
 
-    if (search.trim()) {
-      const q = normalizeForCompare(search)
+  const filtered = searchResults
+  const totalPages = Math.max(1, Math.ceil(totalResults / 10))
 
-      list = list.filter((document) => {
-        const title = normalizeForCompare(
-          document.metadata?.title ?? '',
-        )
+  const updateSearch = (value: string) => {
+    setCurrentPage(1)
+    setSearchLoading(true)
+    setSearch(value)
+  }
 
-        const fileName = normalizeForCompare(
-          getDisplayName(document),
-        )
+  const updateStatus = (value: StatusFilter) => {
+    setCurrentPage(1)
+    setSearchLoading(true)
+    setStatusFilter(value)
+  }
 
-        const category =
-          normalizeForCompare(document.metadata?.category ?? '')
-
-        const tags = Array.isArray(document.metadata?.tags)
-          ? document.metadata.tags
-          : []
-
-        const extractedText =
-          document.extractedText?.toLowerCase() ?? ''
-
-        return (
-          title.includes(q) ||
-          fileName.includes(q) ||
-          category.includes(q) ||
-          tags.some((tag) =>
-            normalizeForCompare(tag).includes(q)
-          ) ||
-          normalizeForCompare(extractedText).includes(q)
-        )
-      })
-    }
-
-    return list
-  }, [docs, statusFilter, search])
+  const changePage = (page: number) => {
+    setSearchLoading(true)
+    setCurrentPage(page)
+  }
 
   const handleApprove = async (
     doc: InstitutionDocument
@@ -595,9 +627,7 @@ export default function FileManagement() {
 
             <input
               value={search}
-              onChange={(event) =>
-                setSearch(event.target.value)
-              }
+              onChange={(event) => updateSearch(event.target.value)}
               placeholder="Search files, tags, OCR text…"
               className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-10 pr-4 text-sm outline-none focus:border-amber-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
@@ -606,9 +636,7 @@ export default function FileManagement() {
           <select
             value={statusFilter}
             onChange={(event) =>
-              setStatusFilter(
-                event.target.value as StatusFilter
-              )
+              updateStatus(event.target.value as StatusFilter)
             }
             className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
@@ -670,13 +698,13 @@ export default function FileManagement() {
           </div>
 
           <span className="ml-auto text-xs text-slate-400">
-            {filtered.length} result
-            {filtered.length !== 1 ? 's' : ''}
+            {totalResults} result
+            {totalResults !== 1 ? 's' : ''}
           </span>
         </div>
 
         {/* Content */}
-        {loading ? (
+        {searchLoading ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white/80 py-20 shadow-sm dark:border-slate-700 dark:bg-slate-900/80">
             <Loader2 className="h-8 w-8 animate-spin text-amber-400" />
 
@@ -684,7 +712,11 @@ export default function FileManagement() {
               Loading files…
             </p>
           </div>
-        ) : filtered.length === 0 ? (
+        ) : searchError ? (
+          <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            Search failed: {searchError}
+          </div>
+        ) : totalResults === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white/80 py-20 shadow-sm dark:border-slate-700 dark:bg-slate-900/80">
             <FileText className="h-12 w-12 text-slate-300" />
 
@@ -796,6 +828,35 @@ export default function FileManagement() {
                                     {tag}
                                   </span>
                                 ))}
+                            </div>
+                          )}
+                          {!searchLoading && !searchError && totalPages > 1 && (
+                            <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white/80 p-4 text-sm dark:border-slate-700 dark:bg-slate-900/80">
+                              <span className="text-slate-500">
+                                Showing {(currentPage - 1) * 10 + 1}–
+                                {Math.min(currentPage * 10, totalResults)} of {totalResults}
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={currentPage === 1}
+                                  onClick={() => changePage(currentPage - 1)}
+                                  className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700"
+                                >
+                                  Previous
+                                </button>
+                                <span>
+                                  Page {currentPage} of {totalPages}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={currentPage === totalPages}
+                                  onClick={() => changePage(currentPage + 1)}
+                                  className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700"
+                                >
+                                  Next
+                                </button>
+                              </div>
                             </div>
                           )}
 

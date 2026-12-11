@@ -5,6 +5,7 @@ import type {
   InstitutionDocument,
   DocumentMetadata,
 } from '../supabase/documents'
+import { SEARCH_DOCUMENT_COLUMNS } from '../supabase/documents'
 
 export interface DocumentStats {
   total: number
@@ -22,6 +23,7 @@ export interface DocumentStats {
 interface UseAdminDocumentsOptions {
   departmentId?: string
   autoLoad?: boolean
+  searchProjection?: boolean
 }
 
 interface UseAdminDocumentsReturn {
@@ -225,6 +227,7 @@ export function useAdminDocuments(
   const {
     departmentId,
     autoLoad = true,
+    searchProjection = false,
   } = options
 
   const { userProfile } = useAuthContext()
@@ -283,14 +286,17 @@ export function useAdminDocuments(
     try {
       const { data, error: queryError } = await supabase
         .from('documents')
-        .select('*')
+        .select(searchProjection ? SEARCH_DOCUMENT_COLUMNS : '*')
         .order('uploaded_at', { ascending: false })
 
       if (queryError) {
         throw queryError
       }
 
-      const rows = (data ?? []) as Record<string, unknown>[]
+      const rows = (data ?? []) as unknown as Record<
+        string,
+        unknown
+      >[]
 
       let loadedDocuments = rows.map(transformRow)
 
@@ -331,7 +337,7 @@ export function useAdminDocuments(
     } finally {
       setLoading(false)
     }
-  }, [currentUserId, userProfile, departmentId])
+  }, [currentUserId, userProfile, departmentId, searchProjection])
 
   const refresh = useCallback(async () => {
     await loadDocuments()
