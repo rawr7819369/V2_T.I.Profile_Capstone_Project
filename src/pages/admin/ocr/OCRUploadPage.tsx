@@ -4,7 +4,11 @@ import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ScanLine, ChevronRight } from 'lucide-react'
 
-export default function OCRUploadPage() {
+export default function OCRUploadPage({
+  enablePageCapture = false,
+}: {
+  enablePageCapture?: boolean
+}) {
   const navigate = useNavigate()
 
   return (
@@ -28,7 +32,10 @@ export default function OCRUploadPage() {
           </p>
         </section>
 
-        <UploadAndScanCenter isAdmin={true} />
+        <UploadAndScanCenter
+          isAdmin={true}
+          enablePageCapture={enablePageCapture}
+        />
       </motion.div>
     </AdminLayout>
   )

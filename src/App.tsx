@@ -38,6 +38,7 @@ import AdminUserManagementPage from './pages/admin/UserManagement'
 import AdminDepartmentSettingsPage from './pages/admin/DepartmentSettings'
 import AdminFileManagementPage from './pages/admin/FileManagement'
 import AdminOCRCenterPage from './pages/admin/OCRCenter'
+import AdminOCRUploadPage from './pages/admin/ocr/OCRUploadPage'
 import AdminPendingDocumentVerificationPage from './pages/admin/PendingDocumentVerification'
 import AdminProfilePage from './pages/admin/Profile'
 import AdminSearchSettingsPage from './pages/admin/SearchSettingsPage'
@@ -238,6 +239,17 @@ export default function App() {
           <ProtectedRoute allowedRoles={['admin']}>
             <AuditLogProvider>
               <AdminOCRCenterPage />
+            </AuditLogProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/admin/scanned"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AuditLogProvider>
+              <AdminOCRUploadPage enablePageCapture />
             </AuditLogProvider>
           </ProtectedRoute>
         }

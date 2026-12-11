@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 
 import OCRUploadZone from '../../components/ocr/OCRUploadZone'
+import DocumentPageCapture from '../../components/ocr/DocumentPageCapture'
 import OCRResultPanel from '../../components/ocr/OCRResultPanel'
 import OCRVerificationPanel from '../../components/ocr/OCRVerificationPanel'
 
@@ -67,6 +68,7 @@ interface UploadAndScanCenterProps {
   uploadMessage?: string
 
   isAdmin?: boolean
+  enablePageCapture?: boolean
 }
 
 const SUPPORTED_OCR = [
@@ -86,6 +88,7 @@ export default function UploadAndScanCenter({
   onUploadFiles,
   uploadMessage,
   isAdmin = false,
+  enablePageCapture = false,
 }: UploadAndScanCenterProps) {
   const { userProfile } =
     useAuthContext()
@@ -903,6 +906,12 @@ export default function UploadAndScanCenter({
               <FileCheck2 className="h-4 w-4" />
             </div>
           </div>
+
+          {enablePageCapture && (
+            <div className="mt-4">
+              <DocumentPageCapture onFilesReady={handleFilesAdded} />
+            </div>
+          )}
 
           <div className="mt-4">
             <OCRUploadZone
