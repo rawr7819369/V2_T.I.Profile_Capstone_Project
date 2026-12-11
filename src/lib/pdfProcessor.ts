@@ -5,6 +5,7 @@ import type {
   OCRRecognitionOptions,
   OCRResult,
 } from './tesseract'
+import { validatePDFPageCount } from './ocrLimits'
 import { recognizeImage } from './tesseract'
 
 // PDF.js worker
@@ -325,6 +326,8 @@ export async function processPDFWithOCR(
         'The PDF does not contain any pages.',
       )
     }
+
+    validatePDFPageCount(totalPages)
 
     notifyProgress(
       onProgress,

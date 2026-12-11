@@ -2,6 +2,10 @@
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
+## OCR PDF limits
+
+PDF OCR defaults to a maximum file size of 50 MiB and 300 pages per document. Override these build-time limits with `VITE_OCR_MAX_PDF_SIZE_MB` and `VITE_OCR_MAX_PDF_PAGES`. The size limit is checked before reading the PDF; the page limit is checked before rendering or OCR.
+
 Currently, two official plugins are available:
 
 - [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)

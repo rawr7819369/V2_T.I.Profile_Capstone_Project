@@ -1,5 +1,6 @@
 
 import Tesseract from 'tesseract.js'
+import { validateOCRFileSize } from './ocrLimits'
 
 import {
   processPDFWithOCR,
@@ -559,6 +560,10 @@ export async function recognizeImage(
   const isPDF =
     file.type === 'application/pdf' ||
     fileName.endsWith('.pdf')
+
+  if (isPDF) {
+    validateOCRFileSize(file)
+  }
 
   const isDOCX =
     file.type ===

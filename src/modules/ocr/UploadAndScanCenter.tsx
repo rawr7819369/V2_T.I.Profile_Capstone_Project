@@ -17,6 +17,7 @@ import type {
 } from '../../lib/tesseract'
 
 import { classifyDocument } from '../../lib/documentClassifier'
+import { isOCRLimitError } from '../../lib/ocrLimits'
 
 import {
   createDocument,
@@ -373,6 +374,10 @@ export default function UploadAndScanCenter({
                   ocrError instanceof Error &&
                   ocrError.name === 'AbortError'
                 ) {
+                  throw ocrError
+                }
+
+                if (isOCRLimitError(ocrError)) {
                   throw ocrError
                 }
 
