@@ -10,7 +10,6 @@ interface OCRHistoryProps {
     date: string
     accuracy: string
     status: 'Completed' | 'Needs Review'
-    fileUrl?: string
   }>
   onPreviewItem: (item: { id: string; queueItemId: string; document: string; user: string; date: string; accuracy: string; status: 'Completed' | 'Needs Review' }) => void
   onDeleteItem: (id: string) => void
@@ -65,7 +64,7 @@ export default function OCRHistory({ historyItems, onPreviewItem, onDeleteItem, 
               <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${item.status === 'Completed' ? 'bg-emerald-50 text-emerald-700' : 'bg-yellow-50 text-yellow-700'}`}>{item.status}</span>
               <div className="flex gap-2">
                 <button type="button" onClick={() => onPreviewItem(item)} className="rounded-full border border-slate-200 bg-white p-2 text-slate-600"><Eye className="h-4 w-4" /></button>
-                <button type="button" onClick={() => onDownloadItem?.(item.id)} disabled={!item.fileUrl} className="rounded-full border border-slate-200 bg-white p-2 text-slate-600 disabled:opacity-50"><Download className="h-4 w-4" /></button>
+                <button type="button" onClick={() => onDownloadItem?.(item.id)} className="rounded-full border border-slate-200 bg-white p-2 text-slate-600"><Download className="h-4 w-4" /></button>
                 <button type="button" onClick={() => onDeleteItem(item.id)} className="rounded-full border border-slate-200 bg-white p-2 text-slate-600"><Trash2 className="h-4 w-4" /></button>
               </div>
             </motion.div>

@@ -18,6 +18,11 @@ import {
 import StaffLayout from '../../layouts/StaffLayout'
 import { useAuthContext } from '../../context/AuthContext'
 import { supabase } from '../../supabase/config'
+import {
+  downloadStoredDocument,
+  openStoredDocument,
+} from '../../utils/openStoredDocument'
+import { getDisplayName } from '../../utils/fileNames'
 
 const DOCUMENTS_PER_PAGE = 10
 
@@ -276,7 +281,7 @@ function convertToFilteredDoc(
 ): FilteredDoc {
   return {
     id: doc.id,
-    title: firstText(doc.file_name) || 'Untitled Document',
+    title: getDisplayName({ file_name: doc.file_name }),
     scope,
     department:
       scope === 'Department-Specific'
@@ -291,55 +296,6 @@ function convertToFilteredDoc(
   }
 }
 
-async function getDocumentBlob(
-  documentId: string
-): Promise<Blob> {
-  // Re-check document visibility before accessing the file.
-  const { data: record, error: recordError } =
-    await supabase
-      .from('documents')
-      .select('storage_path, status')
-      .eq('id', documentId)
-      .eq('status', 'Verified')
-      .single()
-
-  if (recordError) {
-    throw new Error(
-      `Unable to retrieve document information: ${recordError.message}`
-    )
-  }
-
-  const storagePath = record?.storage_path
-
-  if (
-    typeof storagePath !== 'string' ||
-    !storagePath.trim()
-  ) {
-    throw new Error(
-      'The document storage path was not found.'
-    )
-  }
-
-  const { data: fileBlob, error: downloadError } =
-    await supabase.storage
-      .from('documents')
-      .download(storagePath)
-
-  if (downloadError) {
-    throw new Error(
-      `Unable to retrieve document file: ${downloadError.message}`
-    )
-  }
-
-  if (!fileBlob) {
-    throw new Error(
-      'The document file could not be loaded.'
-    )
-  }
-
-  return fileBlob
-}
-
 export default function StaffFilteredDocuments() {
   const { userProfile } = useAuthContext()
 
@@ -352,6 +308,8 @@ export default function StaffFilteredDocuments() {
   const [loading, setLoading] = useState(true)
   const [currentPage, setCurrentPage] = useState(1)
   const [fileError, setFileError] = useState('')
+  const [failedViewDocument, setFailedViewDocument] =
+    useState<FilteredDoc | null>(null)
   const [loadError, setLoadError] = useState('')
   const [busyDocumentId, setBusyDocumentId] =
     useState<string | null>(null)
@@ -537,38 +495,13 @@ export default function StaffFilteredDocuments() {
   const viewDocument = async (doc: FilteredDoc) => {
     if (busyDocumentId) return
 
-    const previewTab = window.open(
-      'about:blank',
-      '_blank'
-    )
-
-    if (!previewTab) {
-      setFileError(
-        'Please allow pop-ups to view this document.'
-      )
-      return
-    }
-
     setFileError('')
+    setFailedViewDocument(null)
     setBusyDocumentId(doc.id)
 
     try {
-      const fileBlob = await getDocumentBlob(doc.id)
-      const objectUrl = URL.createObjectURL(fileBlob)
-
-      if (previewTab.closed) {
-        URL.revokeObjectURL(objectUrl)
-        return
-      }
-
-      previewTab.location.replace(objectUrl)
-
-      window.setTimeout(() => {
-        URL.revokeObjectURL(objectUrl)
-      }, 300000)
+      await openStoredDocument(doc.id, { requiredStatus: 'Verified' })
     } catch (error) {
-      previewTab.close()
-
       console.error(
         '[StaffFilteredDocuments] View error:',
         error
@@ -579,6 +512,7 @@ export default function StaffFilteredDocuments() {
           ? error.message
           : 'Unable to view this document.'
       )
+      setFailedViewDocument(doc)
     } finally {
       setBusyDocumentId(null)
     }
@@ -590,25 +524,15 @@ export default function StaffFilteredDocuments() {
     if (busyDocumentId) return
 
     setFileError('')
+    setFailedViewDocument(null)
     setBusyDocumentId(doc.id)
 
     try {
-      const fileBlob = await getDocumentBlob(doc.id)
-      const objectUrl = URL.createObjectURL(fileBlob)
-
-      const link = document.createElement('a')
-
-      link.href = objectUrl
-      link.download = doc.title
-      link.style.display = 'none'
-
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-
-      window.setTimeout(() => {
-        URL.revokeObjectURL(objectUrl)
-      }, 60000)
+      await downloadStoredDocument(
+        doc.id,
+        getDisplayName({ fileName: doc.title }),
+        { requiredStatus: 'Verified' },
+      )
     } catch (error) {
       console.error(
         '[StaffFilteredDocuments] Download error:',
@@ -675,6 +599,15 @@ export default function StaffFilteredDocuments() {
             className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
           >
             {fileError || loadError}
+            {fileError && failedViewDocument && (
+              <button
+                type="button"
+                onClick={() => void viewDocument(failedViewDocument)}
+                className="ml-3 font-semibold underline"
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
 

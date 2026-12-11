@@ -19,6 +19,8 @@ import {
   type InstitutionDocument,
 } from '../../supabase/documents'
 import { useAuthContext } from '../../context/AuthContext'
+import OpenDocumentButton from '../../components/files/OpenDocumentButton'
+import { getDisplayName, getSecondaryTitle } from '../../utils/fileNames'
 
 type UploadStatus =
   | 'Pending Verification'
@@ -32,6 +34,7 @@ type UploadStatus =
 interface UploadRecord {
   id: string
   fileName: string
+  secondaryTitle?: string
   uploadedAt: string
   uploadedAtMs: number
   fileSize: string
@@ -197,7 +200,8 @@ export default function StaffUploadHistory() {
         const uploadedDate = safeDate(doc.uploadedAt)
         return {
           id: doc.id,
-          fileName: firstText(doc.metadata?.title, doc.fileName) || 'Untitled Document',
+          fileName: getDisplayName(doc),
+          secondaryTitle: getSecondaryTitle(doc),
           uploadedAt: uploadedDate
             ? uploadedDate.toLocaleString('en-US', {
                 year: 'numeric', month: '2-digit', day: '2-digit',
@@ -271,6 +275,7 @@ export default function StaffUploadHistory() {
                       <th className="px-6 py-4">Detected Category</th>
                       <th className="px-6 py-4">File Size</th>
                       <th className="px-6 py-4">Current Status</th>
+                      <th className="px-6 py-4">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/80 dark:divide-slate-700/70">
@@ -286,6 +291,11 @@ export default function StaffUploadHistory() {
                               </div>
                               <div className="min-w-0">
                                 <p className="font-semibold text-slate-900 dark:text-white">{record.fileName}</p>
+                                {record.secondaryTitle && (
+                                  <p className="mt-1 text-xs text-slate-500">
+                                    OCR title: {record.secondaryTitle}
+                                  </p>
+                                )}
                                 <p className="text-xs text-slate-500 dark:text-slate-400">{record.detectedType}</p>
                               </div>
                             </div>
@@ -303,6 +313,13 @@ export default function StaffUploadHistory() {
                             <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${status.className}`}>
                               <StatusIcon className="h-3 w-3" />{status.label}
                             </span>
+                          </td>
+                          <td className="px-6 py-4">
+                            <OpenDocumentButton
+                              documentId={record.id}
+                              label="View"
+                              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                            />
                           </td>
                         </tr>
                       )

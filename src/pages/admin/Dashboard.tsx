@@ -3,6 +3,7 @@ import ActiveStaffCount from '../../components/admin/ActiveStaffCount.tsx'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../supabase/config'
 import { useAuthContext } from '../../context/AuthContext'
+import { getDisplayName } from '../../utils/fileNames'
 import {
   PieChart,
   Pie,
@@ -65,17 +66,7 @@ function getFirstName(
 }
 
 function getDocumentTitle(document: DashboardDocument): string {
-  const metadata = document.metadata
-
-  if (
-    metadata &&
-    typeof metadata.title === 'string' &&
-    metadata.title.trim()
-  ) {
-    return metadata.title
-  }
-
-  return document.file_name || 'Untitled Document'
+  return getDisplayName({ file_name: document.file_name })
 }
 
 function getFileType(fileType: string | null): string {

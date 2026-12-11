@@ -2,7 +2,7 @@ import { motion } from 'framer-motion'
 import { Copy, FileText, RotateCw, Search, ZoomIn, Check, X } from 'lucide-react'
 import OCRConfidenceBadge from '../../components/ocr/OCRConfidenceBadge'
 import { useState } from 'react'
-import { downloadFileWithFallback } from '../../utils/download'
+import { downloadStoredDocument } from '../../utils/openStoredDocument'
 
 type DocumentStatus = 'Processing' | 'Waiting' | 'Completed' | 'Failed' | 'Pending Review' | 'Approved' | 'Rejected'
 
@@ -17,7 +17,6 @@ interface OCRViewerProps {
     user: string
     previewText: string
     fullText?: string
-    fileUrl?: string
     keywords: string[]
     accuracy: number
     department: string
@@ -28,6 +27,7 @@ export default function OCRViewer({ document }: OCRViewerProps) {
   const [copied, setCopied] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [showSearch, setShowSearch] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
 
   const handleCopyText = async () => {
     if (!document) return
@@ -42,11 +42,18 @@ export default function OCRViewer({ document }: OCRViewerProps) {
   }
 
   const handleDownload = async () => {
-    if (!document || !document.fileUrl) return
+    if (!document) return
+
     try {
-      await downloadFileWithFallback(document.fileUrl, document.name)
+      setDownloadError('')
+      await downloadStoredDocument(document.id, document.name)
     } catch (error) {
       console.error('Download error:', error)
+      setDownloadError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to download this document. Please try again.',
+      )
     }
   }
 
@@ -76,9 +83,17 @@ export default function OCRViewer({ document }: OCRViewerProps) {
         <div className="flex flex-wrap gap-2">
           <button type="button" className="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">Zoom</button>
           <button type="button" className="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">Rotate</button>
-          <button type="button" onClick={handleDownload} disabled={!document?.fileUrl} className="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 disabled:opacity-50">Download</button>
+          <button type="button" onClick={handleDownload} disabled={!document} className="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 disabled:opacity-50">Download</button>
         </div>
       </div>
+      {downloadError && (
+        <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <span>{downloadError}</span>
+          <button type="button" onClick={() => void handleDownload()} className="font-semibold underline">
+            Retry
+          </button>
+        </div>
+      )}
 
       <div className="mt-5 grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
         <div className="rounded-[24px] border border-slate-200 bg-slate-50 p-4">
@@ -152,7 +167,7 @@ export default function OCRViewer({ document }: OCRViewerProps) {
               {copied ? <Check className="mr-2 inline h-4 w-4 text-emerald-600" /> : <Copy className="mr-2 inline h-4 w-4" />}
               {copied ? 'Copied!' : 'Copy text'}
             </button>
-            <button type="button" onClick={handleDownload} disabled={!document?.fileUrl} className="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 disabled:opacity-50">Download</button>
+            <button type="button" onClick={handleDownload} disabled={!document} className="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 disabled:opacity-50">Download</button>
           </div>
         </div>
       </div>

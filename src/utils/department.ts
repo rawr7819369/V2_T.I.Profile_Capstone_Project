@@ -24,17 +24,23 @@ export function normalizeDepartmentId(raw: string): string {
   const value = typeof raw === 'string' ? raw.trim() : ''
   if (!value) return 'general'
 
-  const codeMatch = value.match(/^\s*([A-Za-z0-9]+)\s*\(([^)]+)\)\s*$/)
-  if (codeMatch) {
-    return codeMatch[1].trim().toLowerCase()
-  }
-
   const normalized = value.toLowerCase().trim()
-  const directMatch = Object.entries(DEPARTMENT_NAME_TO_CODE).find(
-    ([name]) => name.toLowerCase().trim() === normalized,
-  )
-  if (directMatch) {
-    return directMatch[1]
+  const departmentMatch = value.match(/^\s*(.*?)\s*\(([^)]+)\)\s*$/)
+  const candidates = departmentMatch
+    ? [departmentMatch[1], departmentMatch[2]]
+    : [value]
+
+  for (const candidate of candidates) {
+    const candidateNormalized = candidate.toLowerCase().trim()
+    const codeMatch = Object.values(DEPARTMENT_NAME_TO_CODE).find(
+      code => code.toLowerCase() === candidateNormalized,
+    )
+    if (codeMatch) return codeMatch
+
+    const nameMatch = Object.entries(DEPARTMENT_NAME_TO_CODE).find(
+      ([name]) => name.toLowerCase().trim() === candidateNormalized,
+    )
+    if (nameMatch) return nameMatch[1]
   }
 
   const compactInput = normalized.replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim()
@@ -47,5 +53,8 @@ export function normalizeDepartmentId(raw: string): string {
     return fuzzyMatch[1]
   }
 
-  return normalized || 'general'
+  return (
+    (departmentMatch?.[1] || normalized).toLowerCase().trim() ||
+    'general'
+  )
 }

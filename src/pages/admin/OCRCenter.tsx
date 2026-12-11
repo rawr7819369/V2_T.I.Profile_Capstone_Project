@@ -30,6 +30,7 @@ import type {
 import { supabase } from '../../supabase/config'
 import { useAdminDocuments } from '../../hooks/useAdminDocuments'
 import { useAuthContext } from '../../context/AuthContext'
+import { getDisplayName } from '../../utils/fileNames'
 
 const DOCUMENTS_PER_PAGE = 5
 
@@ -1312,7 +1313,7 @@ const documents = useMemo(
 
                                 <div className="min-w-0 flex-1">
                                   <p className="break-words text-sm font-semibold text-slate-900 dark:text-white">
-                                    {document.fileName}
+                                    {getDisplayName(document)}
                                   </p>
 
                                   <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -1418,8 +1419,7 @@ const documents = useMemo(
                     <AdminOCRMetadataReview
                       key={selectedDocument.id}
                       documentId={selectedDocument.id}
-                      fileName={selectedDocument.fileName}
-                      documentUrl={selectedDocument.fileUrl}
+                      fileName={getDisplayName(selectedDocument)}
                       metadata={buildSavedMetadata(
                         selectedDocument
                       )}

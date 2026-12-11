@@ -4,6 +4,7 @@ import AdminLayout from '../../layouts/AdminLayout'
 import { supabase } from '../../supabase/config'
 import { useAuthContext } from '../../context/AuthContext'
 import { normalizeDepartmentId } from '../../utils/department'
+import { getDisplayName, getSecondaryTitle } from '../../utils/fileNames'
 import type {
   DocumentStatus,
   InstitutionDocument,
@@ -146,7 +147,7 @@ function mapSupabaseDocument(row: SupabaseDocumentRow): InstitutionDocument {
     fileType: row.file_type || '',
     fileSize: Number(row.file_size || 0),
     storagePath: row.storage_path || '',
-    fileUrl: row.storage_path || '',
+    fileUrl: '',
     uploadedBy: row.uploaded_by_name || row.uploaded_by || '',
     uploadedByUid: row.uploaded_by || '',
     uploadedAt:
@@ -456,9 +457,13 @@ export default function PendingDocumentVerification() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                          {doc.metadata.title ||
-                            doc.fileName}
+                          {getDisplayName(doc)}
                         </p>
+                        {getSecondaryTitle(doc) && (
+                          <p className="mt-1 truncate text-xs text-slate-500">
+                            OCR title: {getSecondaryTitle(doc)}
+                          </p>
+                        )}
 
                         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                           {doc.metadata.category ||

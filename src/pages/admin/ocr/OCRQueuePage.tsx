@@ -5,6 +5,7 @@ import { useMemo, useState, useEffect } from 'react'
 import { supabase } from '../../../supabase/config'
 import { useAuthContext } from '../../../context/AuthContext'
 import { updateDocumentStatus } from '../../../supabase/documents'
+import { getDisplayName } from '../../../utils/fileNames'
 
 type QueueItemStatus =
   | 'Processing'
@@ -25,7 +26,6 @@ interface QueueItem {
   user: string
   previewText: string
   fullText: string
-  fileUrl?: string
   keywords: string[]
   accuracy: number
   department: string
@@ -62,7 +62,6 @@ export default function OCRQueuePage() {
             `
               id,
               file_name,
-              file_url,
               uploaded_by,
               uploaded_at,
               extracted_text,
@@ -92,11 +91,6 @@ export default function OCRQueuePage() {
           const uploadedAt = row.uploaded_at
             ? new Date(String(row.uploaded_at))
             : new Date()
-
-          const title =
-            typeof metadata.title === 'string'
-              ? metadata.title
-              : ''
 
           const fileName =
             String(row.file_name || 'Untitled Document')
@@ -148,7 +142,7 @@ export default function OCRQueuePage() {
 
           return {
             id: String(row.id),
-            name: title || fileName,
+            name: getDisplayName({ file_name: fileName }),
             date: uploadedAt.toLocaleDateString(
               'en-US',
               {
@@ -167,9 +161,6 @@ export default function OCRQueuePage() {
               extractedText.substring(0, 150) ||
               'No text extracted',
             fullText: extractedText,
-            fileUrl: row.file_url
-              ? String(row.file_url)
-              : undefined,
             keywords: tags,
             accuracy: Number.isFinite(accuracy)
               ? accuracy

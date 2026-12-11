@@ -122,8 +122,9 @@ function transformRow(row: Record<string, unknown>): InstitutionDocument {
   return {
     id: asString(row.id) ?? '',
     fileName: asString(row.file_name) ?? '',
-    fileUrl: asString(row.file_url) ?? '',
-    adminFileUrl: asString(row.admin_file_url),
+    fileUrl: '',
+    adminFileUrl: undefined,
+    hasAdminFile: Boolean(asString(row.admin_file_url)),
     fileType: asString(row.file_type) ?? '',
     fileSize: asNumber(row.file_size) ?? 0,
     storagePath: asString(row.storage_path),

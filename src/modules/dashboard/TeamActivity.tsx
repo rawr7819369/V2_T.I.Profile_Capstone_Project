@@ -11,6 +11,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import DashboardCard from '../../components/admin/DashboardCard'
 import { useTheme } from '../../components/admin/ThemeContext'
 import { useAdminDocuments } from '../../hooks/useAdminDocuments'
+import { getDisplayName } from '../../utils/fileNames'
 
 function safeTimeAgo(value: string | null | undefined): string {
   try {
@@ -169,7 +170,7 @@ export default function TeamActivity({
                       : 'text-slate-600'
                   }`}
                 >
-                  {doc.metadata?.title || doc.fileName}
+                  {getDisplayName(doc)}
                 </p>
               </motion.div>
             ))}

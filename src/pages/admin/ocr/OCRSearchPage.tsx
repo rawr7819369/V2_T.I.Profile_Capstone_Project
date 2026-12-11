@@ -3,6 +3,7 @@ import AdminLayout from '../../../layouts/AdminLayout'
 import OCRSearch from '../../../modules/ocr/OCRSearch'
 import { supabase } from '../../../supabase/config'
 import { useAuthContext } from '../../../context/AuthContext'
+import { getDisplayName } from '../../../utils/fileNames'
 
 interface SearchDocument {
   id: string
@@ -173,10 +174,10 @@ export default function OCRSearchPage() {
     const filtered = allDocuments
       .filter(document => document.ocrProcessed)
       .filter(document => {
-        const title = (
-          document.title ||
-          document.fileName
-        ).toLowerCase()
+        const title = document.title.toLowerCase()
+        const fileName = getDisplayName({
+          fileName: document.fileName,
+        }).toLowerCase()
 
         const extractedText =
           document.extractedText.toLowerCase()
@@ -190,6 +191,7 @@ export default function OCRSearchPage() {
 
         return (
           title.includes(query) ||
+          fileName.includes(query) ||
           extractedText.includes(query) ||
           tags.includes(query) ||
           department.includes(query)
@@ -202,9 +204,9 @@ export default function OCRSearchPage() {
 
         return {
           id: document.id,
-          name:
-            document.title ||
-            document.fileName,
+          name: getDisplayName({
+            fileName: document.fileName,
+          }),
           department:
             document.department ||
             'General',

@@ -23,6 +23,11 @@ import {
   updateDocumentStatus,
   type InstitutionDocument,
 } from '../../supabase/documents'
+import {
+  downloadStoredDocument,
+  openStoredDocument,
+} from '../../utils/openStoredDocument'
+import { getDisplayName, normalizeForCompare } from '../../utils/fileNames'
 
 type StatusFilter =
   | 'all'
@@ -46,8 +51,6 @@ type Notice = {
   type: 'success' | 'warning' | 'error' | 'info'
   message: string
 }
-
-const BUCKET_NAME = 'documents'
 
 const STATUS_OPTIONS: { label: string; value: StatusFilter }[] = [
   { label: 'All documents', value: 'all' },
@@ -90,7 +93,7 @@ function formatFileSize(bytes: number): string {
 }
 
 function getDocumentTitle(doc: InstitutionDocument): string {
-  return doc.metadata?.title?.trim() || doc.fileName || 'Untitled document'
+  return getDisplayName(doc)
 }
 
 /**
@@ -155,52 +158,6 @@ function getStatusLabel(status: string): string {
   if (status === 'deleted') return 'In Trash'
   if (status === 'Pending Verification') return 'Pending Verification'
   return status || 'Unknown'
-}
-
-function isHttpUrl(value: string): boolean {
-  return value.startsWith('https://') || value.startsWith('http://')
-}
-
-async function resolveDocumentUrl(
-  doc: InstitutionDocument,
-): Promise<string> {
-  const candidates = [
-    doc.adminFileUrl,
-    doc.fileUrl,
-    doc.storagePath,
-  ].filter((value): value is string => Boolean(value?.trim()))
-
-  if (!candidates.length) {
-    throw new Error('No file URL or Storage path is saved for this document.')
-  }
-
-  for (const candidate of candidates) {
-    if (isHttpUrl(candidate)) {
-      if (
-        candidate.includes('/storage/v1/object/') &&
-        doc.storagePath &&
-        !isHttpUrl(doc.storagePath)
-      ) {
-        const { data, error } = await supabase.storage
-          .from(BUCKET_NAME)
-          .createSignedUrl(doc.storagePath, 600)
-        if (!error && data?.signedUrl) return data.signedUrl
-      }
-      return candidate
-    }
-
-    if (candidate.startsWith('blob:')) return candidate
-
-    const { data, error } = await supabase.storage
-      .from(BUCKET_NAME)
-      .createSignedUrl(candidate, 600)
-
-    if (!error && data?.signedUrl) return data.signedUrl
-  }
-
-  throw new Error(
-    'The document file could not be accessed. Check the Storage path and permissions.',
-  )
 }
 
 async function writeDocumentAudit(
@@ -364,6 +321,8 @@ export default function DocumentManagement() {
   const [rejectReason, setRejectReason] = useState('')
   const [busyDocumentIds, setBusyDocumentIds] = useState<string[]>([])
   const [openingDocumentIds, setOpeningDocumentIds] = useState<string[]>([])
+  const [failedViewDocument, setFailedViewDocument] =
+    useState<InstitutionDocument | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [ocrResultDocument, setOcrResultDocument] =
     useState<InstitutionDocument | null>(null)
@@ -431,13 +390,13 @@ export default function DocumentManagement() {
           assignedCount: assignedDocs.length,
           departmentDocuments: departmentDocs.map((doc) => ({
             id: doc.id,
-            fileName: doc.fileName,
+            fileName: getDisplayName(doc),
             status: doc.status,
             currentStage: doc.currentStage,
           })),
           assignedDocuments: assignedDocs.map((doc) => ({
             id: doc.id,
-            fileName: doc.fileName,
+            fileName: getDisplayName(doc),
             status: doc.status,
           })),
           correctionError: correctionResult.error,
@@ -530,7 +489,7 @@ export default function DocumentManagement() {
         statusFilter === 'all' || doc.status === statusFilter
 
       const searchableText = [
-        doc.fileName,
+        getDisplayName(doc),
         getDocumentTitle(doc),
         doc.metadata?.category,
         doc.metadata?.department,
@@ -552,9 +511,13 @@ export default function DocumentManagement() {
           return new Date(a.uploadedAt).getTime() -
             new Date(b.uploadedAt).getTime()
         case 'name-asc':
-          return getDocumentTitle(a).localeCompare(getDocumentTitle(b))
+          return normalizeForCompare(getDisplayName(a)).localeCompare(
+            normalizeForCompare(getDisplayName(b)),
+          )
         case 'name-desc':
-          return getDocumentTitle(b).localeCompare(getDocumentTitle(a))
+          return normalizeForCompare(getDisplayName(b)).localeCompare(
+            normalizeForCompare(getDisplayName(a)),
+          )
         case 'size-desc':
           return b.fileSize - a.fileSize
         case 'size-asc':
@@ -599,27 +562,13 @@ export default function DocumentManagement() {
     async (doc: InstitutionDocument) => {
       if (doc.status === 'deleted' || isOpening(doc.id)) return
       markOpening(doc.id, true)
-
-      const tab = window.open('about:blank', '_blank')
-
-      if (tab) {
-        tab.opener = null
-        tab.document.title = 'Opening document…'
-        tab.document.body.innerHTML =
-          '<p style="font-family:Arial,sans-serif;color:#475569">Opening document…</p>'
-      }
+      setFailedViewDocument(null)
 
       try {
-        if (!tab) {
-          throw new Error('Your browser blocked the new tab. Allow pop-ups and try again.')
-        }
-
-        const url = await resolveDocumentUrl(doc)
-        if (!tab.closed) tab.location.href = url
-        else throw new Error('The document tab was closed before it could open.')
+        await openStoredDocument(doc.id)
       } catch (error) {
-        if (tab && !tab.closed) tab.close()
         console.error('[DocumentManagement] View failed:', error)
+        setFailedViewDocument(doc)
         showNotice('error', `Unable to view document: ${getErrorMessage(error)}`)
       } finally {
         markOpening(doc.id, false)
@@ -634,26 +583,8 @@ export default function DocumentManagement() {
       markBusy(doc.id, true)
 
       try {
-        const url = await resolveDocumentUrl(doc)
-        const response = await fetch(url)
-
-        if (!response.ok) {
-          throw new Error(`File download failed (HTTP ${response.status}).`)
-        }
-
-        const blob = await response.blob()
-        const objectUrl = URL.createObjectURL(blob)
-        const anchor = document.createElement('a')
-
-        anchor.href = objectUrl
-        anchor.download = doc.fileName || 'document'
-        anchor.style.display = 'none'
-        document.body.appendChild(anchor)
-        anchor.click()
-        anchor.remove()
-
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500)
-        showNotice('success', `Downloading ${doc.fileName || 'document'}.`)
+        await downloadStoredDocument(doc.id, getDisplayName(doc))
+        showNotice(`success`, `Downloading ${getDisplayName(doc)}.`)
       } catch (error) {
         console.error('[DocumentManagement] Download failed:', error)
         showNotice('error', `Unable to download document: ${getErrorMessage(error)}`)
@@ -1022,6 +953,23 @@ export default function DocumentManagement() {
             )}
           </AnimatePresence>
 
+          {failedViewDocument && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-200"
+            >
+              <span>Unable to view this document. Retry when your connection or session is ready.</span>
+              <button
+                type="button"
+                onClick={() => void openDocument(failedViewDocument)}
+                disabled={isOpening(failedViewDocument.id)}
+                className="rounded-lg border border-rose-300 px-3 py-1.5 font-semibold hover:bg-rose-100 disabled:opacity-50 dark:border-rose-800 dark:hover:bg-rose-900/40"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             {[
               { label: 'Total documents', value: stats.total, icon: FileText, style: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200' },
@@ -1088,7 +1036,7 @@ export default function DocumentManagement() {
                           </h3>
 
                           <p className="mt-1 break-all text-xs text-slate-500 dark:text-slate-400">
-                            {doc.fileName}
+                            {getDisplayName(doc)}
                           </p>
 
                           <span className="mt-2 inline-flex rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
@@ -1330,8 +1278,8 @@ export default function DocumentManagement() {
                                   <p className="truncate font-semibold" title={getDocumentTitle(doc)}>
                                     {getDocumentTitle(doc)}
                                   </p>
-                                  <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400" title={doc.fileName}>
-                                    {doc.fileName}
+                                  <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400" title={getDisplayName(doc)}>
+                                    {getDisplayName(doc)}
                                   </p>
                                   {inTrash && (
                                     <p className="mt-1 text-xs text-slate-500">
@@ -1355,7 +1303,7 @@ export default function DocumentManagement() {
                             </td>
                             <td className="px-4 py-4">
                               <select
-                                aria-label={`Change status for ${doc.fileName}`}
+                                aria-label={`Change status for ${getDisplayName(doc)}`}
                                 value={doc.status}
                                 disabled={disabled}
                                 onChange={(event) => void changeStatus(doc, event.target.value)}
@@ -1453,7 +1401,7 @@ export default function DocumentManagement() {
                               {getDocumentTitle(doc)}
                             </h3>
                             <p className="mt-1 break-all text-xs text-slate-500 dark:text-slate-400">
-                              {doc.fileName}
+                              {getDisplayName(doc)}
                             </p>
                             <div className="mt-2">
                               <StatusBadge status={doc.status} />
@@ -1701,7 +1649,7 @@ export default function DocumentManagement() {
                 aria-label="OCR Document Result"
               >
                 <OCRResultPanel
-                  fileName={ocrResultDocument.fileName}
+                  fileName={getDisplayName(ocrResultDocument)}
                   result={selectedOCRResult}
                   metadata={ocrResultDocument.metadata}
                   onDismiss={() => setOcrResultDocument(null)}

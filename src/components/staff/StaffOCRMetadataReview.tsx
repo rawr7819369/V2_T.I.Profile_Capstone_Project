@@ -31,11 +31,11 @@ import CategoryFolderDropdown, {
 import { useAuditLog } from '../../context/AuditLogContext'
 import { supabase } from '../../supabase/config'
 import type { DocumentMetadata } from '../../supabase/documents'
+import { openStoredDocument } from '../../utils/openStoredDocument'
 
 interface StaffOCRMetadataReviewProps {
   documentId: string
   fileName?: string
-  documentUrl?: string | null
   metadata: DocumentMetadata
   ocrText: string
   ocrConfidence?: number | null
@@ -644,6 +644,7 @@ export default function StaffOCRMetadataReview({
     useState(false)
 
   const [errorMessage, setErrorMessage] = useState('')
+  const [viewError, setViewError] = useState(false)
 
   const [permission, setPermission] =
     useState<PermissionState>({
@@ -1130,63 +1131,12 @@ export default function StaffOCRMetadataReview({
   }
 
   const handleViewDocument = async () => {
-    const previewTab = window.open(
-      'about:blank',
-      '_blank'
-    )
-
-    if (!previewTab) {
-      setErrorMessage(
-        'Please allow pop-ups to preview this document.'
-      )
-      return
-    }
-
     try {
-      const { data, error } = await supabase
-        .from('documents')
-        .select('storage_path')
-        .eq('id', documentId)
-        .maybeSingle()
-
-      if (error) throw error
-
-      if (!data?.storage_path) {
-        throw new Error(
-          'The document has no Storage path.'
-        )
-      }
-
-      const {
-        data: fileBlob,
-        error: downloadError,
-      } = await supabase.storage
-        .from('documents')
-        .download(data.storage_path)
-
-      if (downloadError) throw downloadError
-
-      if (!fileBlob) {
-        throw new Error(
-          'The document could not be downloaded.'
-        )
-      }
-
-      const blobUrl = URL.createObjectURL(fileBlob)
-
-      if (previewTab.closed) {
-        URL.revokeObjectURL(blobUrl)
-        return
-      }
-
-      previewTab.location.replace(blobUrl)
-
-      window.setTimeout(() => {
-        URL.revokeObjectURL(blobUrl)
-      }, 300000)
+      setErrorMessage('')
+      setViewError(false)
+      await openStoredDocument(documentId)
     } catch (error) {
-      previewTab.close()
-
+      setViewError(true)
       setErrorMessage(
         `Unable to open document: ${getErrorMessage(error)}`
       )
@@ -1699,6 +1649,15 @@ export default function StaffOCRMetadataReview({
             <p className="mt-1 break-words">
               {errorMessage}
             </p>
+            {viewError && (
+              <button
+                type="button"
+                onClick={() => void handleViewDocument()}
+                className="mt-2 font-semibold underline"
+              >
+                Retry opening document
+              </button>
+            )}
           </div>
 
           <button

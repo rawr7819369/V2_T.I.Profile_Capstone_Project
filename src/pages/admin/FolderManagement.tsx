@@ -31,6 +31,11 @@ import {
   getAssignedDocuments,
   type InstitutionDocument,
 } from '../../supabase/documents'
+import {
+  downloadStoredDocument,
+  openStoredDocument,
+} from '../../utils/openStoredDocument'
+import { getDisplayName, normalizeForCompare } from '../../utils/fileNames'
 
 type FolderOwnership = 'Staff' | 'Admin' | 'Unknown'
 
@@ -145,6 +150,8 @@ export default function FolderManagement() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busyDocumentId, setBusyDocumentId] = useState<string | null>(null)
+  const [failedViewDocument, setFailedViewDocument] =
+    useState<InstitutionDocument | null>(null)
 
   const loadDocuments = useCallback(async (): Promise<
     InstitutionDocument[]
@@ -649,14 +656,14 @@ export default function FolderManagement() {
     folder => folder.key === selectedFolder,
   )
 
-  const query = search.trim().toLocaleLowerCase()
+  const query = normalizeForCompare(search)
 
   const visibleFolders = folders.filter(
     folder =>
       !query ||
       folder.name.toLocaleLowerCase().includes(query) ||
       folder.documents.some(doc =>
-        doc.fileName.toLocaleLowerCase().includes(query),
+        normalizeForCompare(getDisplayName(doc)).includes(query),
       ),
   )
 
@@ -664,7 +671,7 @@ export default function FolderManagement() {
     activeFolder?.documents.filter(
       doc =>
         !query ||
-        doc.fileName.toLocaleLowerCase().includes(query) ||
+        normalizeForCompare(getDisplayName(doc)).includes(query) ||
         (doc.metadata?.title || '')
           .toLocaleLowerCase()
           .includes(query),
@@ -681,67 +688,21 @@ export default function FolderManagement() {
   ) => {
     if (busyDocumentId === document.id) return
 
-    const tab = download ? null : window.open('about:blank', '_blank')
-
-    if (tab) {
-      tab.opener = null
-      tab.document.title = 'Opening document…'
-      tab.document.body.textContent = 'Opening document…'
-    }
-
     setBusyDocumentId(document.id)
     setError('')
+    setFailedViewDocument(null)
 
     try {
-      if (!download && !tab) {
-        throw new Error(
-          'Your browser blocked the document tab. Please allow pop-ups and try again.',
-        )
+      if (!download) {
+        await openStoredDocument(document.id)
+        return
       }
 
-      const path = document.storagePath?.trim()
-
-      if (!path || /^(https?:|blob:)/i.test(path)) {
-        throw new Error('Document storage path is missing or invalid.')
-      }
-
-      const { data: blob, error: storageError } =
-        await supabase.storage.from('documents').download(path)
-
-      if (storageError || !blob) {
-        throw (
-          storageError ||
-          new Error('Unable to retrieve the document from Storage.')
-        )
-      }
-
-      const objectUrl = URL.createObjectURL(blob)
-
-      if (download) {
-        const anchor = window.document.createElement('a')
-
-        anchor.href = objectUrl
-        anchor.download = document.fileName || 'document'
-        anchor.style.display = 'none'
-
-        window.document.body.appendChild(anchor)
-        anchor.click()
-        anchor.remove()
-
-        window.setTimeout(() => {
-          URL.revokeObjectURL(objectUrl)
-        }, 60_000)
-      } else if (tab && !tab.closed) {
-        tab.location.replace(objectUrl)
-      } else {
-        URL.revokeObjectURL(objectUrl)
-        throw new Error(
-          'The document tab was closed before it could open.',
-        )
-      }
+      await downloadStoredDocument(
+        document.id,
+        getDisplayName(document),
+      )
     } catch (cause) {
-      if (tab && !tab.closed) tab.close()
-
       console.error(
         '[FolderManagement] Document access failed:',
         cause,
@@ -752,6 +713,7 @@ export default function FolderManagement() {
           ? cause.message
           : 'Unable to access the document.',
       )
+      if (!download) setFailedViewDocument(document)
     } finally {
       setBusyDocumentId(null)
     }
@@ -1041,6 +1003,15 @@ export default function FolderManagement() {
             >
               <AlertCircle size={18} className="shrink-0" />
               {error}
+              {failedViewDocument && (
+                <button
+                  type="button"
+                  onClick={() => void openDocument(failedViewDocument, false)}
+                  className="font-semibold underline"
+                >
+                  Retry
+                </button>
+              )}
             </div>
           )}
 
@@ -1168,9 +1139,9 @@ export default function FolderManagement() {
                     <div className="min-w-0 flex-1">
                       <p
                         className="truncate font-medium text-slate-900 dark:text-white"
-                        title={document.fileName}
+                        title={getDisplayName(document)}
                       >
-                        {document.fileName}
+                        {getDisplayName(document)}
                       </p>
 
                       <p className="text-xs text-slate-500 dark:text-slate-400">

@@ -32,9 +32,18 @@ import {
   updateDocumentStatus,
   type InstitutionDocument,
 } from '../../supabase/documents'
-import { supabase, STORAGE_BUCKET } from '../../supabase/config'
+import { supabase } from '../../supabase/config'
 import { useAuthContext } from '../../context/AuthContext'
 import { normalizeDepartmentId } from '../../utils/department'
+import {
+  getStoredDocumentFile,
+  openStoredDocument,
+} from '../../utils/openStoredDocument'
+import {
+  getDisplayName,
+  getSecondaryTitle,
+  normalizeForCompare,
+} from '../../utils/fileNames'
 
 type FilterStatus =
   | 'all'
@@ -161,11 +170,7 @@ function isOCRDocument(doc: InstitutionDocument): boolean {
 }
 
 function getDocumentTitle(doc: InstitutionDocument): string {
-  return (
-    doc.metadata?.title ||
-    doc.fileName ||
-    'Untitled Document'
-  )
+  return getDisplayName(doc)
 }
 
 function getDocumentCategory(doc: InstitutionDocument): string {
@@ -282,28 +287,10 @@ function formatTrackingAction(action: string): string {
 }
 
 async function downloadDocumentBlob(
-  storagePath: string,
+  documentId: string,
   fileName: string,
 ): Promise<Blob> {
-  const normalizedPath = storagePath.trim()
-
-  if (!normalizedPath) {
-    throw new Error(
-      'This document does not have a valid storage path.',
-    )
-  }
-
-  const { data, error } = await supabase.storage
-    .from(STORAGE_BUCKET)
-    .download(normalizedPath)
-
-  if (error) throw new Error(error.message)
-
-  if (!data) {
-    throw new Error(
-      'Supabase did not return the document file.',
-    )
-  }
+  const data = await getStoredDocumentFile(documentId)
 
   const isPdf =
     fileName.toLowerCase().endsWith('.pdf') ||
@@ -328,6 +315,8 @@ export default function StaffDocumentManagement() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
+  const [failedViewDocument, setFailedViewDocument] =
+    useState<InstitutionDocument | null>(null)
   const [successMessage, setSuccessMessage] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
 
@@ -428,7 +417,7 @@ export default function StaffDocumentManagement() {
           doc.metadata?.title?.toLowerCase() || ''
 
         const fileName =
-          doc.fileName?.toLowerCase() || ''
+          normalizeForCompare(getDisplayName(doc))
 
         const extractedText =
           doc.extractedText?.toLowerCase() || ''
@@ -727,15 +716,7 @@ export default function StaffDocumentManagement() {
 
     setOpeningDocumentId(doc.id)
     setErrorMessage('')
-
-    const previewWindow = window.open(
-      'about:blank',
-      '_blank',
-    )
-
-    if (previewWindow) {
-      previewWindow.opener = null
-    }
+    setFailedViewDocument(null)
 
     try {
       if (!userProfile?.uid) {
@@ -744,27 +725,8 @@ export default function StaffDocumentManagement() {
         )
       }
 
-      if (!previewWindow || previewWindow.closed) {
-        throw new Error(
-          'Your browser blocked the document preview. Allow pop-ups for this website and try again.',
-        )
-      }
-
-      const blob = await downloadDocumentBlob(
-        doc.storagePath,
-        doc.fileName || 'document.pdf',
-      )
-
-      if (previewWindow.closed) return
-
-      const blobUrl = URL.createObjectURL(blob)
-
-      previewWindow.location.replace(blobUrl)
+      await openStoredDocument(doc.id)
     } catch (error) {
-      if (previewWindow && !previewWindow.closed) {
-        previewWindow.close()
-      }
-
       console.error(
         '[StaffDocumentManagement] View error:',
         error,
@@ -773,6 +735,7 @@ export default function StaffDocumentManagement() {
       setErrorMessage(
         `Unable to view document: ${getErrorMessage(error)}`,
       )
+      setFailedViewDocument(doc)
     } finally {
       setOpeningDocumentId(null)
     }
@@ -785,6 +748,7 @@ export default function StaffDocumentManagement() {
 
     setDownloadingDocumentId(doc.id)
     setErrorMessage('')
+    setFailedViewDocument(null)
 
     try {
       if (!userProfile?.uid) {
@@ -794,8 +758,8 @@ export default function StaffDocumentManagement() {
       }
 
       const blob = await downloadDocumentBlob(
-        doc.storagePath,
-        doc.fileName || 'document',
+        doc.id,
+        getDisplayName(doc),
       )
 
       const blobUrl = URL.createObjectURL(blob)
@@ -803,7 +767,7 @@ export default function StaffDocumentManagement() {
 
       try {
         anchor.href = blobUrl
-        anchor.download = doc.fileName || 'document'
+        anchor.download = getDisplayName(doc)
         anchor.style.display = 'none'
 
         document.body.appendChild(anchor)
@@ -1058,7 +1022,7 @@ export default function StaffDocumentManagement() {
       timestamp: new Date().toISOString(),
       metadata: {
         documentId: doc.id,
-        fileName: doc.fileName,
+        fileName: getDisplayName(doc),
         documentTitle: getDocumentTitle(doc),
         actorUid: userProfile.uid,
         actorRole: 'staff',
@@ -1213,6 +1177,15 @@ export default function StaffDocumentManagement() {
               </p>
 
               <p className="mt-1">{errorMessage}</p>
+              {failedViewDocument && (
+                <button
+                  type="button"
+                  onClick={() => void handleView(failedViewDocument)}
+                  className="mt-2 font-semibold underline"
+                >
+                  Retry viewing document
+                </button>
+              )}
             </div>
 
             <button
@@ -1445,6 +1418,11 @@ export default function StaffDocumentManagement() {
                           <h3 className="truncate font-semibold text-slate-900 dark:text-slate-100">
                             {getDocumentTitle(doc)}
                           </h3>
+                          {getSecondaryTitle(doc) && (
+                            <p className="mt-1 truncate text-xs text-slate-500">
+                              OCR title: {getSecondaryTitle(doc)}
+                            </p>
+                          )}
 
                           <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-500 dark:text-slate-400">
                             <span className="flex items-center gap-1">

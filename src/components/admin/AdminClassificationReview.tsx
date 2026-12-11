@@ -1,5 +1,6 @@
 ﻿import { useState } from 'react'
 import { supabase } from '../../supabase/config'
+import OpenDocumentButton from '../files/OpenDocumentButton'
 import {
   updateDocumentMetadata,
   updateDocumentStatus,
@@ -7,6 +8,7 @@ import {
   type InstitutionDocument,
 } from '../../supabase/documents'
 import { useAuthContext } from '../../context/AuthContext'
+import { getDisplayName, getSecondaryTitle } from '../../utils/fileNames'
 
 export interface AdminClassificationReviewProps {
   document: InstitutionDocument
@@ -118,16 +120,10 @@ export default function AdminClassificationReview({
           userProfile.email ||
           'Admin User',
         action,
-        target:
-          form.title ||
-          document.metadata.title ||
-          document.fileName,
+        target: getDisplayName(document),
         category: 'document',
         document_id: document.id,
-        document_name:
-          form.title ||
-          document.metadata.title ||
-          document.fileName,
+        document_name: getDisplayName(document),
         department:
           (userProfile.department || '')
             .toLowerCase()
@@ -216,9 +212,13 @@ export default function AdminClassificationReview({
             </p>
 
             <h3 className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">
-              {document.metadata.title ||
-                document.fileName}
+              {getDisplayName(document)}
             </h3>
+            {getSecondaryTitle(document) && (
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                {getSecondaryTitle(document)}
+              </p>
+            )}
           </div>
 
           <div className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-200">
@@ -471,7 +471,9 @@ export default function AdminClassificationReview({
           </select>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <OpenDocumentButton documentId={document.id} />
+
           <button
             type="button"
             onClick={() => {

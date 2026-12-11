@@ -25,6 +25,14 @@ import {
 
 import { useAuthContext } from '../../context/AuthContext'
 import { supabase } from '../../supabase/config'
+import {
+  checkForDuplicateDocument,
+  getDuplicateConstraintWarning,
+  getDuplicateWarning,
+  isDuplicateConstraintError,
+} from '../../services/duplicateDocuments'
+import { normalizeDepartmentId } from '../../utils/department'
+import { getDisplayName, sanitizeStorageName } from '../../utils/fileNames'
 
 interface FileOCRState {
   file: File
@@ -44,6 +52,7 @@ interface FileOCRState {
   error: string | null
 
   documentId?: string
+  fileHash?: string
 }
 
 interface UploadAndScanCenterProps {
@@ -191,12 +200,14 @@ export default function UploadAndScanCenter({
                 'processing',
 
               progress: {
-                status:
-                  'Uploading...',
-                progress: 0.1,
+                status: 'Processing document...',
+                progress: 0.05,
               },
             },
           )
+
+          let storagePath: string | null = null
+          let documentCreated = false
 
           try {
             console.log(
@@ -206,91 +217,6 @@ export default function UploadAndScanCenter({
               userProfile.uid,
               'Department:',
               userProfile.department,
-            )
-
-            /*
-             * ==================================================
-             * STORAGE PATH
-             * ==================================================
-             */
-            const timestamp =
-              Date.now()
-
-            const safeName =
-              file.name.replace(
-                /[^a-zA-Z0-9._-]/g,
-                '_',
-              )
-
-            const storagePath =
-              `admin-documents/${userProfile.uid}/${timestamp}_${safeName}`
-
-            updateFileState(
-              idx,
-              {
-                progress: {
-                  status:
-                    'Uploading to storage...',
-                  progress: 0.3,
-                },
-              },
-            )
-
-            /*
-             * ==================================================
-             * SUPABASE STORAGE UPLOAD
-             * ==================================================
-             */
-            const {
-              error:
-                uploadError,
-            } =
-              await supabase.storage
-                .from(
-                  'documents',
-                )
-                .upload(
-                  storagePath,
-                  file,
-                )
-
-            if (uploadError) {
-              console.error(
-                'Supabase upload error:',
-                uploadError,
-              )
-
-              throw uploadError
-            }
-
-            const {
-              data: urlData,
-            } =
-              supabase.storage
-                .from(
-                  'documents',
-                )
-                .getPublicUrl(
-                  storagePath,
-                )
-
-            const fileUrl =
-              urlData.publicUrl
-
-            console.log(
-              'File uploaded to storage:',
-              fileUrl,
-            )
-
-            updateFileState(
-              idx,
-              {
-                progress: {
-                  status:
-                    'Processing...',
-                  progress: 0.6,
-                },
-              },
             )
 
             /*
@@ -471,11 +397,63 @@ export default function UploadAndScanCenter({
              * ==================================================
              */
             const department =
+              userProfile.department ||
               classification
                 ?.metadata
                 ?.department ||
-              userProfile.department ||
               'General'
+
+            updateFileState(idx, {
+              progress: {
+                status: 'Checking for duplicates in this department...',
+                progress: 0.92,
+              },
+            })
+
+            const duplicateCheck = await checkForDuplicateDocument({
+              file,
+              department,
+              metadata: classification?.metadata,
+            })
+
+            if (duplicateCheck.duplicate) {
+              updateFileState(idx, {
+                status: 'error',
+                error: getDuplicateWarning(duplicateCheck.duplicate),
+                fileHash: duplicateCheck.fileHash,
+                progress: {
+                  status: 'Duplicate blocked',
+                  progress: 0,
+                },
+              })
+              continue
+            }
+
+            const timestamp = Date.now()
+            const safeName = sanitizeStorageName(file.name)
+            const storageFolder = isAdmin
+              ? 'admin-documents'
+              : 'staff-documents'
+            storagePath =
+              `${storageFolder}/${userProfile.uid}/${timestamp}_${safeName}`
+
+            updateFileState(idx, {
+              progress: {
+                status: 'Uploading to storage...',
+                progress: 0.95,
+              },
+            })
+
+            const { error: uploadError } = await supabase.storage
+              .from('documents')
+              .upload(storagePath, file, {
+                contentType: file.type || 'application/octet-stream',
+                upsert: false,
+              })
+
+            if (uploadError) throw uploadError
+
+            const fileUrl = ''
 
             const documentData: any =
               {
@@ -491,6 +469,7 @@ export default function UploadAndScanCenter({
                 fileUrl,
 
                 storagePath,
+                fileHash: duplicateCheck.fileHash,
 
                 extractedText,
 
@@ -538,12 +517,7 @@ export default function UploadAndScanCenter({
                   userProfile.uid,
 
                 departmentId:
-                  department
-                    .toLowerCase()
-                    .replace(
-                      /\s+/g,
-                      '-',
-                    ),
+                  normalizeDepartmentId(department),
 
                 isPublic:
                   classification
@@ -638,6 +612,7 @@ export default function UploadAndScanCenter({
               await createDocument(
                 documentData,
               )
+            documentCreated = true
 
             console.log(
               'Institution document created:',
@@ -672,6 +647,7 @@ export default function UploadAndScanCenter({
 
                 documentId:
                   institutionDocId,
+                fileHash: duplicateCheck.fileHash,
 
                 progress: {
                   status:
@@ -688,10 +664,11 @@ export default function UploadAndScanCenter({
             )
 
             const errorMessage =
-              err instanceof
-              Error
-                ? err.message
-                : 'Unknown error occurred'
+              isDuplicateConstraintError(err)
+                ? getDuplicateConstraintWarning()
+                : err instanceof Error
+                  ? err.message
+                  : 'Unknown error occurred'
 
             updateFileState(
               idx,
@@ -709,6 +686,18 @@ export default function UploadAndScanCenter({
                 },
               },
             )
+
+            if (storagePath && !documentCreated) {
+              const { error: cleanupError } = await supabase.storage
+                .from('documents')
+                .remove([storagePath])
+              if (cleanupError) {
+                console.error(
+                  'Storage cleanup failed after document creation error:',
+                  cleanupError,
+                )
+              }
+            }
           }
         }
       },
@@ -914,7 +903,7 @@ export default function UploadAndScanCenter({
                         )}
 
                         <span className="truncate text-sm font-medium text-slate-700 dark:text-slate-200">
-                          {item.file.name}
+                          {getDisplayName({ fileName: item.file.name })}
                         </span>
                       </div>
 
@@ -987,9 +976,9 @@ export default function UploadAndScanCenter({
                       classification={
                         item.classification
                       }
-                      fileName={
-                        item.file.name
-                      }
+                      fileName={getDisplayName({
+                        fileName: item.file.name,
+                      })}
                       ocrText={
                         item.result
                           ?.text ||
@@ -1023,9 +1012,9 @@ export default function UploadAndScanCenter({
                   item.result ? (
                   <OCRResultPanel
                     key={`${item.file.name}-${i}`}
-                    fileName={
-                      item.file.name
-                    }
+                    fileName={getDisplayName({
+                      fileName: item.file.name,
+                    })}
                     result={
                       item.result
                     }

@@ -10,6 +10,7 @@ import type {
   DocumentStatus,
   InstitutionDocument,
 } from '../../supabase/documents'
+import { getDisplayName } from '../../utils/fileNames'
 
 export default function StarredFiles() {
   const { userProfile } = useAuthContext()
@@ -92,9 +93,7 @@ export default function StarredFiles() {
             return {
               id: document.id,
 
-              name:
-                document.metadata.title ||
-                document.fileName,
+              name: getDisplayName(document),
 
               owner:
                 document.uploadedBy,
@@ -429,29 +428,16 @@ function mapSupabaseDocument(
         row.file_size || 0
       ),
 
-    fileUrl:
-      String(
-        row.file_url || ''
-      ),
+    fileUrl: '',
 
     storagePath:
       String(
         row.storage_path || ''
       ),
 
-    staffFileUrl:
-      row.staff_file_url
-        ? String(
-            row.staff_file_url
-          )
-        : undefined,
+    staffFileUrl: undefined,
 
-    adminFileUrl:
-      row.admin_file_url
-        ? String(
-            row.admin_file_url
-          )
-        : undefined,
+    adminFileUrl: undefined,
 
     extractedText:
       String(

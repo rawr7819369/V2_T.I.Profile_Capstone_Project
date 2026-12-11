@@ -17,10 +17,12 @@ import {
 
 import { useAuthContext } from '../../context/AuthContext'
 import { supabase } from '../../supabase/config'
+import OpenDocumentButton from '../../components/files/OpenDocumentButton'
 import {
   permanentlyDeleteDocument,
   updateDocumentStatus,
 } from '../../supabase/documents'
+import { getDisplayName, normalizeForCompare } from '../../utils/fileNames'
 
 type DocumentStatus =
   | 'draft'
@@ -538,29 +540,33 @@ export default function StaffTrashFiles() {
   )
 
   const filteredFolders = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase()
+    const query = normalizeForCompare(searchQuery)
 
     if (!query) return trashFolders
 
     return trashFolders.filter(
       folder =>
-        folder.name.toLowerCase().includes(query) ||
+        normalizeForCompare(folder.name).includes(query) ||
         folder.documents.some(document =>
-          document.name.toLowerCase().includes(query),
+          normalizeForCompare(getDisplayName({
+            fileName: document.fileName || document.name,
+          })).includes(query),
         ),
     )
   }, [trashFolders, searchQuery])
 
   const filteredFiles = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase()
+    const query = normalizeForCompare(searchQuery)
 
     if (!query) return standaloneFiles
 
     return standaloneFiles.filter(
       file =>
-        file.name.toLowerCase().includes(query) ||
-        file.fileName.toLowerCase().includes(query) ||
-        file.folder.toLowerCase().includes(query),
+        normalizeForCompare(file.name).includes(query) ||
+        normalizeForCompare(getDisplayName({
+          fileName: file.fileName,
+        })).includes(query) ||
+        normalizeForCompare(file.folder).includes(query),
     )
   }, [standaloneFiles, searchQuery])
 
@@ -725,8 +731,10 @@ export default function StaffTrashFiles() {
     await recordAudit(
       'Document Restored',
       'Document Management',
-      doc.fileName || doc.name,
-      `Staff restored document "${doc.name}" from Trash.`,
+      getDisplayName({ fileName: doc.fileName || doc.name }),
+      `Staff restored document "${getDisplayName({
+        fileName: doc.fileName || doc.name,
+      })}" from Trash.`,
       {
         documentId: doc.id,
         fileName: doc.fileName,
@@ -882,8 +890,10 @@ export default function StaffTrashFiles() {
     await recordAudit(
       'Document Permanently Deleted',
       'Document Management',
-      doc.fileName || doc.name,
-      `Staff permanently deleted document "${doc.name}".`,
+      getDisplayName({ fileName: doc.fileName || doc.name }),
+      `Staff permanently deleted document "${getDisplayName({
+        fileName: doc.fileName || doc.name,
+      })}".`,
       {
         documentId: doc.id,
         fileName: doc.fileName,
@@ -1282,7 +1292,6 @@ export default function StaffTrashFiles() {
                           By {folder.deletedBy}
                         </span>
                       </div>
-
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
                           Folder in Trash
@@ -1335,7 +1344,9 @@ export default function StaffTrashFiles() {
 
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium">
-                              {doc.fileName || doc.name}
+                              {getDisplayName({
+                                fileName: doc.fileName || doc.name,
+                              })}
                             </p>
 
                             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -1346,6 +1357,11 @@ export default function StaffTrashFiles() {
                                 'Not recorded'}
                             </p>
                           </div>
+                          <OpenDocumentButton
+                            documentId={doc.id}
+                            label="View"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900"
+                          />
                         </div>
                       ))
                     )}
@@ -1408,10 +1424,17 @@ export default function StaffTrashFiles() {
                   </div>
                 </div>
 
-                {renderActionButtons({
-                  kind: 'document',
-                  document: file,
-                })}
+                <div className="flex flex-wrap items-center gap-2">
+                  <OpenDocumentButton
+                    documentId={file.id}
+                    label="View"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900"
+                  />
+                  {renderActionButtons({
+                    kind: 'document',
+                    document: file,
+                  })}
+                </div>
               </div>
             </motion.div>
           ))}

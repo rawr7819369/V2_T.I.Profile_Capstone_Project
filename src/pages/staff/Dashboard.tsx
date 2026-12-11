@@ -16,6 +16,7 @@ import {
   subscribeToUserDocuments,
 } from '../../supabase/documents'
 import type { InstitutionDocument } from '../../supabase/documents'
+import { getDisplayName } from '../../utils/fileNames'
 
 export default function StaffDashboard() {
   const navigate = useNavigate()
@@ -124,8 +125,7 @@ export default function StaffDashboard() {
   ) => {
     return (
       document.metadata?.title ||
-      document.fileName ||
-      'Untitled Document'
+      getDisplayName(document)
     )
   }
 

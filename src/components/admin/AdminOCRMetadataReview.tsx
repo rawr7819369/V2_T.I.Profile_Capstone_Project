@@ -28,7 +28,8 @@ import {
 } from 'react'
 
 import { useAuditLog } from '../../context/AuditLogContext'
-import { supabase, STORAGE_BUCKET } from '../../supabase/config'
+import { supabase } from '../../supabase/config'
+import { openStoredDocument } from '../../utils/openStoredDocument'
 
 import {
   updateDocumentExtractedText,
@@ -44,8 +45,6 @@ import CategoryFolderDropdown, {
 interface AdminOCRMetadataReviewProps {
   documentId: string
   fileName?: string
-  documentUrl?: string | null
-  storagePath?: string | null
   metadata: DocumentMetadata
   ocrText: string
   ocrConfidence?: number | null
@@ -602,8 +601,6 @@ function MemoField({
 export default function AdminOCRMetadataReview({
   documentId,
   fileName,
-  documentUrl,
-  storagePath,
   metadata,
   ocrText,
   ocrConfidence,
@@ -685,6 +682,7 @@ export default function AdminOCRMetadataReview({
 
   const [errorMessage, setErrorMessage] =
     useState('')
+  const [viewError, setViewError] = useState(false)
 
   const awaitingRefreshRef = useRef(false)
   const lastDocumentIdRef = useRef(documentId)
@@ -1046,119 +1044,17 @@ export default function AdminOCRMetadataReview({
     setErrorMessage('')
   }
 
-  const getLegacyStoragePath = (
-    url: string | null | undefined,
-  ): string => {
-    if (!url) return ''
-
-    try {
-      const parsed = new URL(url)
-
-      const prefixes = [
-        `/storage/v1/object/sign/${STORAGE_BUCKET}/`,
-        `/storage/v1/object/public/${STORAGE_BUCKET}/`,
-        `/storage/v1/object/authenticated/${STORAGE_BUCKET}/`,
-      ]
-
-      const prefix = prefixes.find(value =>
-        parsed.pathname.includes(value),
-      )
-
-      if (!prefix) return ''
-
-      const path = decodeURIComponent(
-        parsed.pathname.split(prefix)[1] || '',
-      )
-
-      return path &&
-        !path.split('/').includes('..')
-        ? path
-        : ''
-    } catch {
-      return ''
-    }
-  }
-
   const handleViewDocument = async () => {
     if (viewingDocument || saving) return
 
-    const tab = window.open(
-      '',
-      '_blank',
-    )
-
-    if (!tab) {
-      setErrorMessage(
-        'Please allow pop-ups to view the original document.',
-      )
-      return
-    }
-
     setViewingDocument(true)
     setErrorMessage('')
+    setViewError(false)
 
     try {
-      let path = storagePath?.trim() || ''
-
-      if (!path) {
-        const { data, error } = await supabase
-          .from('documents')
-          .select('storage_path')
-          .eq('id', documentId)
-          .maybeSingle()
-
-        if (error) {
-          console.warn(
-            '[AdminOCRMetadataReview] Storage lookup failed:',
-            error,
-          )
-        }
-
-        if (
-          typeof data?.storage_path ===
-          'string'
-        ) {
-          path = data.storage_path.trim()
-        }
-      }
-
-      if (!path) {
-        path = getLegacyStoragePath(
-          documentUrl,
-        )
-      }
-
-      if (!path) {
-        throw new Error(
-          'The document Storage path could not be found.',
-        )
-      }
-
-      const { data, error } =
-        await supabase.storage
-          .from(STORAGE_BUCKET)
-          .download(path)
-
-      if (error) throw error
-
-      if (!data) {
-        throw new Error(
-          'The original document could not be downloaded.',
-        )
-      }
-
-      const objectUrl =
-        URL.createObjectURL(data)
-
-      tab.location.replace(objectUrl)
-
-      window.setTimeout(
-        () => URL.revokeObjectURL(objectUrl),
-        5 * 60 * 1000,
-      )
+      await openStoredDocument(documentId)
     } catch (error) {
-      tab.close()
-
+      setViewError(true)
       console.error(
         '[AdminOCRMetadataReview] Document view failed:',
         error,
@@ -2018,6 +1914,15 @@ export default function AdminOCRMetadataReview({
             <p className="mt-1 break-words leading-6">
               {errorMessage}
             </p>
+            {viewError && (
+              <button
+                type="button"
+                onClick={() => void handleViewDocument()}
+                className="mt-2 font-semibold underline"
+              >
+                Retry opening document
+              </button>
+            )}
           </div>
 
           <button

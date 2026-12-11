@@ -7,6 +7,7 @@ import LibraryModule from './LibraryModule'
 import { useAuthContext } from '../../context/AuthContext'
 import { supabase } from '../../supabase/config'
 import type { InstitutionDocument } from '../../supabase/documents'
+import { getDisplayName } from '../../utils/fileNames'
 
 export default function SharedFiles() {
   const { userProfile } = useAuthContext()
@@ -68,9 +69,7 @@ export default function SharedFiles() {
             return {
               id: document.id,
 
-              name:
-                document.metadata.title ||
-                document.fileName,
+              name: getDisplayName(document),
 
               owner:
                 document.uploadedBy,
@@ -361,21 +360,15 @@ function mapDocumentRowToInstitutionDocument(
         row.file_size ?? 0
       ),
 
-    fileUrl:
-      row.file_url ??
-      '',
+    fileUrl: '',
 
     storagePath:
       row.storage_path ??
       '',
 
-    staffFileUrl:
-      row.staff_file_url ??
-      undefined,
+    staffFileUrl: undefined,
 
-    adminFileUrl:
-      row.admin_file_url ??
-      undefined,
+    adminFileUrl: undefined,
 
     extractedText:
       row.extracted_text ??

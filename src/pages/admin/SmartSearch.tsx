@@ -25,6 +25,12 @@ import {
 import AdminLayout from '../../layouts/AdminLayout'
 import { useAdminDocuments } from '../../hooks/useAdminDocuments'
 import type { InstitutionDocument } from '../../supabase/documents'
+import { openStoredDocument } from '../../utils/openStoredDocument'
+import {
+  getDisplayName,
+  getSecondaryTitle,
+  normalizeForCompare,
+} from '../../utils/fileNames'
 
 type ViewMode = 'list' | 'grid'
 
@@ -146,7 +152,7 @@ function getSearchTerms(query: string): string[] {
 
 function getSearchableText(doc: InstitutionDocument): string {
   return [
-    doc.fileName,
+    getDisplayName(doc),
     doc.metadata?.title ?? '',
     doc.metadata?.category ?? '',
     ...(doc.metadata?.tags ?? []),
@@ -174,7 +180,11 @@ function matchesSearch(
     .replace(/\s+/g, ' ')
 
   // Require the entire search phrase to appear consecutively.
-  return searchableText.includes(normalizedQuery)
+  return (
+    normalizeForCompare(getDisplayName(doc)).includes(
+      normalizeForCompare(normalizedQuery),
+    ) || searchableText.includes(normalizedQuery)
+  )
 }
 
 function scoreDoc(
@@ -187,7 +197,7 @@ function scoreDoc(
 
   const terms = getSearchTerms(query)
   const title = (doc.metadata?.title ?? '').toLowerCase()
-  const fileName = doc.fileName.toLowerCase()
+  const fileName = normalizeForCompare(getDisplayName(doc))
   const category = (doc.metadata?.category ?? '').toLowerCase()
   const tags = (doc.metadata?.tags ?? [])
     .join(' ')
@@ -198,7 +208,7 @@ function scoreDoc(
 
   for (const term of terms) {
     if (title.includes(term)) score += 100
-    if (fileName.includes(term)) score += 80
+    if (fileName.includes(normalizeForCompare(term))) score += 80
     if (tags.includes(term)) score += 60
     if (category.includes(term)) score += 40
     if (extractedText.includes(term)) score += 20
@@ -263,6 +273,8 @@ export default function SmartSearch() {
   const [showFilters, setShowFilters] = useState(false)
   const [preview, setPreview] =
     useState<InstitutionDocument | null>(null)
+  const [viewError, setViewError] = useState('')
+  const [openingDocument, setOpeningDocument] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
 
@@ -290,6 +302,7 @@ export default function SmartSearch() {
       if (event.key === 'Escape') {
         setCmdOpen(false)
         setPreview(null)
+        setViewError('')
       }
     }
 
@@ -411,15 +424,22 @@ export default function SmartSearch() {
     return Array.from(tags).slice(0, 5)
   }, [docs])
 
-  const openDocument = (doc: InstitutionDocument) => {
-    if (!doc.fileUrl) {
-      window.alert(
-        'The document URL is unavailable. Please check the document storage link.',
-      )
-      return
-    }
+  const openDocument = async (doc: InstitutionDocument) => {
+    setViewError('')
+    setOpeningDocument(true)
 
-    window.open(doc.fileUrl, '_blank', 'noopener,noreferrer')
+    try {
+      await openStoredDocument(doc.id)
+    } catch (error) {
+      console.error('[SmartSearch] Document view failed:', error)
+      setViewError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to open this document. Please try again.',
+      )
+    } finally {
+      setOpeningDocument(false)
+    }
   }
 
   const firstResult =
@@ -443,7 +463,10 @@ export default function SmartSearch() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
-              onClick={() => setPreview(null)}
+              onClick={() => {
+                setPreview(null)
+                setViewError('')
+              }}
             >
               <motion.div
                 initial={{ scale: 0.96, opacity: 0 }}
@@ -455,8 +478,13 @@ export default function SmartSearch() {
                 <div className="mb-4 flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <h3 className="break-words font-semibold text-slate-900 dark:text-white">
-                      {preview.metadata?.title || preview.fileName}
+                      {getDisplayName(preview)}
                     </h3>
+                    {getSecondaryTitle(preview) && (
+                      <p className="mt-1 break-words text-xs text-slate-500">
+                        OCR title: {getSecondaryTitle(preview)}
+                      </p>
+                    )}
 
                     <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-500">
                       <span>{formatDate(preview.uploadedAt)}</span>
@@ -472,7 +500,10 @@ export default function SmartSearch() {
 
                   <button
                     type="button"
-                    onClick={() => setPreview(null)}
+                    onClick={() => {
+                      setPreview(null)
+                      setViewError('')
+                    }}
                     aria-label="Close preview"
                     className="rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
@@ -496,12 +527,30 @@ export default function SmartSearch() {
 
                 <button
                   type="button"
-                  onClick={() => openDocument(preview)}
+                  onClick={() => void openDocument(preview)}
+                  disabled={openingDocument}
                   className="mb-4 flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
                 >
                   <Eye className="h-4 w-4" />
-                  View Document
+                  {openingDocument ? 'Opening…' : 'View Document'}
                 </button>
+
+                {viewError && (
+                  <div
+                    role="alert"
+                    className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300"
+                  >
+                    <span>{viewError}</span>
+                    <button
+                      type="button"
+                      onClick={() => void openDocument(preview)}
+                      disabled={openingDocument}
+                      className="rounded-lg border border-red-300 px-3 py-1.5 font-semibold hover:bg-red-100 disabled:opacity-50 dark:border-red-800 dark:hover:bg-red-900/40"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
 
                 {preview.extractedText ? (
                   <div className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-2xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700 dark:bg-slate-800 dark:text-slate-200">
@@ -905,7 +954,7 @@ export default function SmartSearch() {
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                           <h3 className="break-words text-sm font-semibold text-slate-900 dark:text-slate-100">
                             <Highlight
-                              text={doc.metadata?.title || doc.fileName}
+                              text={getDisplayName(doc)}
                               query={debouncedQuery}
                             />
                           </h3>
@@ -921,9 +970,11 @@ export default function SmartSearch() {
                           </div>
                         </div>
 
-                        <p className="mt-1 break-all text-xs text-slate-500">
-                          {doc.fileName}
-                        </p>
+                        {getSecondaryTitle(doc) && (
+                          <p className="mt-1 break-words text-xs text-slate-500">
+                            OCR title: {getSecondaryTitle(doc)}
+                          </p>
+                        )}
 
                         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                           <span className="flex items-center gap-1">
@@ -997,7 +1048,10 @@ export default function SmartSearch() {
                     <div className="mt-3 flex justify-end border-t border-slate-100 pt-3 dark:border-slate-800">
                       <button
                         type="button"
-                        onClick={() => setPreview(doc)}
+                        onClick={() => {
+                          setViewError('')
+                          setPreview(doc)
+                        }}
                         className="flex items-center gap-2 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
                       >
                         <Eye className="h-4 w-4" />

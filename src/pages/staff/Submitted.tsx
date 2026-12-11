@@ -18,11 +18,12 @@ import { useNavigate } from 'react-router-dom'
 
 import StaffLayout from '../../layouts/StaffLayout'
 import { useAuthContext } from '../../context/AuthContext'
-import { supabase } from '../../supabase/config'
+import { openStoredDocument } from '../../utils/openStoredDocument'
 import {
   subscribeToUserDocuments,
   type InstitutionDocument,
 } from '../../supabase/documents'
+import { getDisplayName } from '../../utils/fileNames'
 
 const DOCUMENTS_PER_PAGE = 10
 
@@ -395,6 +396,8 @@ export default function StaffSubmitted() {
   const [loading, setLoading] = useState(true)
   const [currentPage, setCurrentPage] = useState(1)
   const [fileError, setFileError] = useState('')
+  const [failedViewDocument, setFailedViewDocument] =
+    useState<SubmittedDoc | null>(null)
   const [openingDocumentId, setOpeningDocumentId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -432,7 +435,7 @@ export default function StaffSubmitted() {
 
       return {
         id: doc.id,
-        name: firstText(doc.fileName) || 'Untitled Document',
+        name: getDisplayName(doc),
         uploadedDate: formatRelativeDate(doc.uploadedAt),
         documentType: firstText(metadata.category) || 'Document',
         rolePosition: getDocumentRolePosition(doc),
@@ -527,54 +530,13 @@ export default function StaffSubmitted() {
   const viewDocument = async (doc: SubmittedDoc) => {
     if (openingDocumentId) return
 
-    const previewTab = window.open('about:blank', '_blank')
-
-    if (!previewTab) {
-      setFileError('Please allow pop-ups to preview this document.')
-      return
-    }
-
     setFileError('')
+    setFailedViewDocument(null)
     setOpeningDocumentId(doc.id)
 
     try {
-      const { data: record, error: recordError } = await supabase
-        .from('documents')
-        .select('storage_path')
-        .eq('id', doc.id)
-        .single()
-
-      if (recordError) throw recordError
-
-      if (!record?.storage_path) {
-        throw new Error('Document storage path is unavailable.')
-      }
-
-      const { data: file, error: downloadError } =
-        await supabase.storage
-          .from('documents')
-          .download(record.storage_path)
-
-      if (downloadError) throw downloadError
-
-      if (!file) {
-        throw new Error('The document could not be loaded.')
-      }
-
-      const objectUrl = URL.createObjectURL(file)
-
-      if (previewTab.closed) {
-        URL.revokeObjectURL(objectUrl)
-        return
-      }
-
-      previewTab.location.replace(objectUrl)
-
-      window.setTimeout(() => {
-        URL.revokeObjectURL(objectUrl)
-      }, 300000)
+      await openStoredDocument(doc.id)
     } catch (error) {
-      previewTab.close()
       console.error('[StaffSubmitted] View failed:', error)
 
       setFileError(
@@ -582,6 +544,7 @@ export default function StaffSubmitted() {
           ? error.message
           : 'Unable to view this document.'
       )
+      setFailedViewDocument(doc)
     } finally {
       setOpeningDocumentId(null)
     }
@@ -639,6 +602,15 @@ export default function StaffSubmitted() {
             className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
           >
             {fileError}
+            {failedViewDocument && (
+              <button
+                type="button"
+                onClick={() => void viewDocument(failedViewDocument)}
+                className="ml-3 font-semibold underline"
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
 

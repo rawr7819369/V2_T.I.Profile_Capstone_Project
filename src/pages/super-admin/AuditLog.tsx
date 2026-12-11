@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Search,
   Download,
@@ -13,6 +13,8 @@ import {
 } from 'lucide-react'
 
 import { useSuperAdmin } from '../../context/SuperAdminContext'
+import { supabase } from '../../supabase/config'
+import { getDisplayName } from '../../utils/fileNames'
 
 const LOGS_PER_PAGE = 10
 
@@ -97,6 +99,57 @@ function escapeHtml(value: unknown) {
 
 export default function AuditLog() {
   const { auditLogs } = useSuperAdmin()
+  const [documentFileNames, setDocumentFileNames] =
+    useState<Record<string, string>>({})
+
+  useEffect(() => {
+    const documentIds = Array.from(
+      new Set(
+        auditLogs
+          .map(log => log.documentId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    )
+    if (documentIds.length === 0) return
+
+    let cancelled = false
+    const loadDocumentNames = async () => {
+      const { data, error } = await supabase
+        .from('documents')
+        .select('id, file_name')
+        .in('id', documentIds)
+
+      if (error) {
+        console.error(
+          '[SuperAdminAuditLog] Failed to load document filenames:',
+          error,
+        )
+        return
+      }
+
+      if (cancelled) return
+      setDocumentFileNames(Object.fromEntries(
+        (data ?? [])
+          .filter(row => typeof row.file_name === 'string')
+          .map(row => [String(row.id), String(row.file_name)]),
+      ))
+    }
+
+    void loadDocumentNames()
+    return () => {
+      cancelled = true
+    }
+  }, [auditLogs])
+
+  const targetFor = useCallback(
+    (log: (typeof auditLogs)[number]): string => {
+      const fileName = documentFileNames[log.documentId ?? '']
+      return fileName
+        ? getDisplayName({ file_name: fileName })
+        : log.target
+    },
+    [documentFileNames],
+  )
 
   /*
    * SEARCH IS ALWAYS VISIBLE.
@@ -149,7 +202,7 @@ export default function AuditLog() {
         log.actor
           .toLowerCase()
           .includes(normalizedSearch) ||
-        log.target
+        targetFor(log)
           .toLowerCase()
           .includes(normalizedSearch)
 
@@ -197,6 +250,7 @@ export default function AuditLog() {
     categoryFilter,
     fromDate,
     toDate,
+    targetFor,
   ])
 
   /*
@@ -319,7 +373,7 @@ export default function AuditLog() {
     const rows = filteredLogs.map((log) => [
       log.action,
       log.actor,
-      log.target,
+      targetFor(log),
       formatDateTime(log.timestamp),
       log.category,
     ])
@@ -517,7 +571,7 @@ export default function AuditLog() {
 
                 <td>
                   {escapeHtml(
-                    log.target,
+                    targetFor(log),
                   )}
                 </td>
 
@@ -949,7 +1003,7 @@ export default function AuditLog() {
                     </td>
 
                     <td className="px-5 py-4 text-sm text-slate-600 dark:text-slate-300">
-                      {log.target}
+                      {targetFor(log)}
                     </td>
 
                     <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-500 dark:text-slate-400">

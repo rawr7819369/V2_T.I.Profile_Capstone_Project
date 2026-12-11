@@ -1,4 +1,6 @@
 import { supabase } from './config'
+import { normalizeDepartmentId } from '../utils/department'
+import { getDisplayName } from '../utils/fileNames'
 
 const TABLE_NAME = 'documents'
 
@@ -91,6 +93,7 @@ export interface InstitutionDocument {
   fileHash?: string
   staffFileUrl?: string
   adminFileUrl?: string
+  hasAdminFile?: boolean
   extractedText: string
   ocrConfidence: number
   ocrProcessed: boolean
@@ -197,27 +200,6 @@ interface DocumentDatabaseRow {
   tracking_history: unknown
 }
 
-export interface DuplicateDocument {
-  id: string
-  fileName: string
-  status: string
-}
-
-/**
- * Normalizes department names and IDs.
- *
- * Examples:
- * CCS(College of Computer Studies) -> ccs
- * CCS -> ccs
- * ccs -> ccs
- */
-function normalizeDepartmentId(departmentId: string): string {
-  return departmentId
-    .split('(')[0]
-    .trim()
-    .toLowerCase()
-}
-
 function isTrackingEvent(value: unknown): value is TrackingEvent {
   if (!value || typeof value !== 'object') return false
 
@@ -295,7 +277,7 @@ function createInitialVersion(
     versionNumber: 1,
     uploadedAt: now,
     uploadedBy: input.uploadedBy,
-    fileUrl: input.fileUrl,
+    fileUrl: '',
     storagePath: input.storagePath,
     fileSize: input.fileSize,
     fileType: input.fileType,
@@ -376,36 +358,6 @@ async function findDepartmentAdmins(
       error,
     )
     return []
-  }
-}
-
-export async function findDuplicateDocumentByHash(
-  fileHash: string,
-): Promise<DuplicateDocument | null> {
-  const normalizedHash = fileHash.trim().toLowerCase()
-
-  if (!normalizedHash) {
-    throw new Error('A valid file fingerprint is required.')
-  }
-
-  const { data, error } = await supabase
-    .from(TABLE_NAME)
-    .select('id, file_name, status')
-    .eq('file_hash', normalizedHash)
-    .limit(1)
-    .maybeSingle()
-
-  if (error) {
-    console.error('[documents] Duplicate lookup failed:', error)
-    throw error
-  }
-
-  if (!data) return null
-
-  return {
-    id: data.id,
-    fileName: data.file_name,
-    status: data.status,
   }
 }
 
@@ -552,11 +504,11 @@ export async function createDocument(
     file_name: data.fileName,
     file_type: data.fileType,
     file_size: data.fileSize,
-    file_url: data.fileUrl,
+    file_url: '',
     storage_path: data.storagePath,
     file_hash: normalizedFileHash,
-    staff_file_url: data.staffFileUrl ?? data.fileUrl,
-    admin_file_url: data.adminFileUrl ?? null,
+    staff_file_url: null,
+    admin_file_url: null,
     extracted_text: data.extractedText || '',
     ocr_confidence: data.ocrConfidence ?? 0,
     ocr_processed: data.ocrProcessed ?? true,
@@ -696,8 +648,9 @@ export async function createDocument(
     documentStatus === 'Pending Verification' &&
     assignedTo.length > 0
   ) {
-    const documentName =
-      metadata.title?.trim() || data.fileName
+    const documentName = getDisplayName({
+      fileName: data.fileName,
+    })
 
     const notificationRows = assignedTo.map((adminId) => ({
       user_id: adminId,
@@ -2342,13 +2295,12 @@ function transformToInstitutionDocument(
     fileName: data.file_name,
     fileType: data.file_type,
     fileSize: Number(data.file_size || 0),
-    fileUrl: data.file_url,
+    fileUrl: '',
     storagePath: data.storage_path,
     fileHash: data.file_hash ?? undefined,
-    staffFileUrl:
-      data.staff_file_url ?? undefined,
-    adminFileUrl:
-      data.admin_file_url ?? undefined,
+    staffFileUrl: undefined,
+    adminFileUrl: undefined,
+    hasAdminFile: Boolean(data.admin_file_url),
     extractedText: data.extracted_text || '',
     ocrConfidence: Number(
       data.ocr_confidence || 0,

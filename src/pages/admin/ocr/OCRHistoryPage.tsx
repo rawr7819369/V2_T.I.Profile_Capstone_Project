@@ -3,7 +3,8 @@ import AdminLayout from '../../../layouts/AdminLayout'
 import OCRHistory from '../../../modules/ocr/OCRHistory'
 import { supabase } from '../../../supabase/config'
 import { useAuthContext } from '../../../context/AuthContext'
-import { downloadFileWithFallback } from '../../../utils/download'
+import { downloadStoredDocument } from '../../../utils/openStoredDocument'
+import { getDisplayName } from '../../../utils/fileNames'
 
 interface OCRHistoryItem {
   id: string
@@ -13,7 +14,6 @@ interface OCRHistoryItem {
   date: string
   accuracy: string
   status: 'Completed' | 'Needs Review'
-  fileUrl?: string
 }
 
 export default function OCRHistoryPage() {
@@ -46,7 +46,6 @@ export default function OCRHistoryPage() {
             `
               id,
               file_name,
-              file_url,
               uploaded_by,
               uploaded_at,
               ocr_processed,
@@ -68,18 +67,9 @@ export default function OCRHistoryPage() {
         const history: OCRHistoryItem[] = (
           data || []
         ).map(row => {
-          const metadata =
-            (row.metadata as Record<string, unknown> | null) ||
-            {}
-
           const uploadedAt = row.uploaded_at
             ? new Date(String(row.uploaded_at))
             : new Date()
-
-          const title =
-            typeof metadata.title === 'string'
-              ? metadata.title
-              : ''
 
           const fileName =
             String(row.file_name || 'Untitled Document')
@@ -98,7 +88,7 @@ export default function OCRHistoryPage() {
           return {
             id: String(row.id),
             queueItemId: String(row.id),
-            document: title || fileName,
+            document: getDisplayName({ file_name: fileName }),
             user: String(row.uploaded_by || ''),
             date: uploadedAt.toLocaleDateString(
               'en-US',
@@ -114,9 +104,6 @@ export default function OCRHistoryPage() {
                 ? `${ocrConfidence.toFixed(1)}%`
                 : 'N/A',
             status,
-            fileUrl: row.file_url
-              ? String(row.file_url)
-              : undefined,
           }
         })
 
@@ -160,15 +147,10 @@ export default function OCRHistoryPage() {
       historyItem => historyItem.id === id
     )
 
-    if (!item?.fileUrl) {
-      return
-    }
+    if (!item) return
 
     try {
-      await downloadFileWithFallback(
-        item.fileUrl,
-        item.document
-      )
+      await downloadStoredDocument(item.id, item.document)
     } catch (error) {
       console.error('Download error:', error)
     }

@@ -18,6 +18,7 @@ import {
 
 import StaffLayout from '../../layouts/StaffLayout'
 import StaffOCRMetadataReview from '../../components/staff/StaffOCRMetadataReview'
+import { getDisplayName, normalizeForCompare } from '../../utils/fileNames'
 import {
   getUserDocuments,
   subscribeToUserDocuments,
@@ -618,12 +619,12 @@ export default function OCRReview() {
   )
 
   const filteredDocuments = useMemo(() => {
-    const search = searchTerm.trim().toLowerCase()
+    const search = normalizeForCompare(searchTerm)
 
     if (!search) return documents
 
     return documents.filter(document =>
-      document.fileName.toLowerCase().includes(search)
+      normalizeForCompare(getDisplayName(document)).includes(search)
     )
   }, [documents, searchTerm])
 
@@ -1193,11 +1194,9 @@ export default function OCRReview() {
                                 <div className="min-w-0 flex-1">
                                   <p
                                     className="truncate font-medium"
-                                    title={
-                                      document.fileName
-                                    }
+                                    title={getDisplayName(document)}
                                   >
-                                    {document.fileName}
+                                    {getDisplayName(document)}
                                   </p>
 
                                   <p className="mt-1 text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -1340,12 +1339,7 @@ export default function OCRReview() {
                     documentId={
                       selectedDocument.id
                     }
-                    fileName={
-                      selectedDocument.fileName
-                    }
-                    documentUrl={
-                      selectedDocument.fileUrl
-                    }
+                    fileName={getDisplayName(selectedDocument)}
                     metadata={buildSavedMetadata(
                       selectedDocument
                     )}
@@ -1443,7 +1437,7 @@ export default function OCRReview() {
 
                       <p className="mt-1 break-words text-sm text-slate-600 dark:text-slate-300">
                         {
-                          correctionModalDocument.fileName
+                          getDisplayName(correctionModalDocument)
                         }
                       </p>
                     </div>

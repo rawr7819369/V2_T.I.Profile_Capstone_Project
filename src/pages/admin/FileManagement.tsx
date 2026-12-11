@@ -4,7 +4,6 @@ import {
   ChevronRight,
   FileText,
   Calendar,
-  Eye,
   Download,
   Archive,
   Trash2,
@@ -22,6 +21,8 @@ import {
 import AdminLayout from '../../layouts/AdminLayout'
 import { useAdminDocuments } from '../../hooks/useAdminDocuments'
 import { useAuthContext } from '../../context/AuthContext'
+import OpenDocumentButton from '../../components/files/OpenDocumentButton'
+import { getDisplayName, getSecondaryTitle, normalizeForCompare } from '../../utils/fileNames'
 
 import {
   updateDocumentStatus,
@@ -30,7 +31,7 @@ import {
   type InstitutionDocument,
 } from '../../supabase/documents'
 
-import { downloadFileWithFallback } from '../../utils/download'
+import { downloadStoredDocument } from '../../utils/openStoredDocument'
 
 type ViewMode = 'grid' | 'list'
 
@@ -156,17 +157,19 @@ export default function FileManagement() {
     }
 
     if (search.trim()) {
-      const q = search.toLowerCase()
+      const q = normalizeForCompare(search)
 
       list = list.filter((document) => {
-        const title =
-          document.metadata?.title?.toLowerCase() ?? ''
+        const title = normalizeForCompare(
+          document.metadata?.title ?? '',
+        )
 
-        const fileName =
-          document.fileName?.toLowerCase() ?? ''
+        const fileName = normalizeForCompare(
+          getDisplayName(document),
+        )
 
         const category =
-          document.metadata?.category?.toLowerCase() ?? ''
+          normalizeForCompare(document.metadata?.category ?? '')
 
         const tags = Array.isArray(document.metadata?.tags)
           ? document.metadata.tags
@@ -180,9 +183,9 @@ export default function FileManagement() {
           fileName.includes(q) ||
           category.includes(q) ||
           tags.some((tag) =>
-            tag.toLowerCase().includes(q)
+            normalizeForCompare(tag).includes(q)
           ) ||
-          extractedText.includes(q)
+          normalizeForCompare(extractedText).includes(q)
         )
       })
     }
@@ -212,7 +215,7 @@ export default function FileManagement() {
 
       addToast(
         'success',
-        `"${doc.metadata.title || doc.fileName}" approved.`
+        `"${getDisplayName(doc)}" approved.`
       )
     } catch (error) {
       console.error(
@@ -702,15 +705,13 @@ export default function FileManagement() {
                 const busy =
                   actionLoading[doc.id]
 
-                const adminUrl =
-                  doc.adminFileUrl
+                const hasAdminCopy = doc.hasAdminFile
 
                 const currentStatus =
                   doc.status
 
-                const title =
-                  doc.metadata?.title ||
-                  doc.fileName
+                const title = getDisplayName(doc)
+                const secondaryTitle = getSecondaryTitle(doc)
 
                 return (
                   <motion.div
@@ -749,6 +750,12 @@ export default function FileManagement() {
                             {currentStatus}
                           </span>
                         </div>
+
+                        {secondaryTitle && (
+                          <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
+                            {secondaryTitle}
+                          </p>
+                        )}
 
                         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                           <span className="flex items-center gap-1">
@@ -792,7 +799,7 @@ export default function FileManagement() {
                             </div>
                           )}
 
-                        {adminUrl && (
+                        {hasAdminCopy && (
                           <p className="mt-1 flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
                             <Copy className="h-3 w-3" />
                             Admin copy stored
@@ -845,30 +852,25 @@ export default function FileManagement() {
                       )}
 
                       <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            window.open(
-                              doc.fileUrl,
-                              '_blank',
-                              'noopener,noreferrer'
-                            )
-                          }
-                          title="View"
+                        <OpenDocumentButton
+                          documentId={doc.id}
+                          label="View"
                           className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                        >
-                          <Eye className="h-4 w-4" />
-                        </button>
+                        />
 
                         <button
                           type="button"
-                          onClick={() =>
-                            downloadFileWithFallback(
-                              adminUrl ||
-                                doc.fileUrl,
-                              doc.fileName
-                            )
-                          }
+                          onClick={() => {
+                            void downloadStoredDocument(doc.id, getDisplayName(doc)).catch(error => {
+                              console.error('[AdminFileManagement] Download failed:', error)
+                              addToast(
+                                'error',
+                                error instanceof Error
+                                  ? error.message
+                                  : 'Unable to download this document. Please try again.',
+                              )
+                            })
+                          }}
                           title="Download"
                           className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                         >

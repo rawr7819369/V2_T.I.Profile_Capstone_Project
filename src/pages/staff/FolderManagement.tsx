@@ -31,6 +31,11 @@ import {
   updateDocumentMetadata,
   type InstitutionDocument,
 } from '../../supabase/documents'
+import {
+  downloadStoredDocument,
+  openStoredDocument,
+} from '../../utils/openStoredDocument'
+import { getDisplayName, normalizeForCompare } from '../../utils/fileNames'
 
 interface SavedFolder {
   id: string
@@ -165,6 +170,8 @@ export default function FolderManagement() {
   const [busyDocumentId, setBusyDocumentId] = useState<
     string | null
   >(null)
+  const [failedViewDocument, setFailedViewDocument] =
+    useState<InstitutionDocument | null>(null)
 
   const normalizedDepartment = useMemo(
     () => normalizeDepartment(department),
@@ -948,7 +955,7 @@ export default function FolderManagement() {
           trashedDocument.current_stage !== 'in_trash'
         ) {
           throw new Error(
-            `Document "${row.file_name}" was not successfully moved to Trash.`,
+            `Document "${getDisplayName({ file_name: row.file_name })}" was not successfully moved to Trash.`,
           )
         }
 
@@ -982,7 +989,7 @@ export default function FolderManagement() {
 
         if (!updatedDocument) {
           throw new Error(
-            `Unable to associate "${row.file_name}" with the deleted folder.`,
+            `Unable to associate "${getDisplayName({ file_name: row.file_name })}" with the deleted folder.`,
           )
         }
 
@@ -1088,7 +1095,9 @@ export default function FolderManagement() {
       !query ||
       normalizeName(folder.name).includes(query) ||
       folder.documents.some(document =>
-        normalizeName(document.fileName).includes(query),
+        normalizeForCompare(getDisplayName(document)).includes(
+          normalizeForCompare(search),
+        ),
       ),
   )
 
@@ -1096,7 +1105,9 @@ export default function FolderManagement() {
     activeFolder?.documents.filter(
       document =>
         !query ||
-        normalizeName(document.fileName).includes(query) ||
+        normalizeForCompare(getDisplayName(document)).includes(
+          normalizeForCompare(search),
+        ) ||
         normalizeName(
           String(document.metadata?.title || ''),
         ).includes(query),
@@ -1155,57 +1166,18 @@ export default function FolderManagement() {
   ) => {
     setBusyDocumentId(document.id)
     setError('')
+    setFailedViewDocument(null)
 
     try {
-      const path = document.storagePath
-
-      if (!path) {
-        throw new Error(
-          'Document storage path is missing.',
-        )
+      if (!download) {
+        await openStoredDocument(document.id)
+        return
       }
 
-      const { data, error: signedError } =
-        await supabase.storage
-          .from('documents')
-          .createSignedUrl(path, 600)
-
-      if (signedError || !data?.signedUrl) {
-        throw (
-          signedError ||
-          new Error('Unable to create a document link.')
-        )
-      }
-
-      if (download) {
-        const response = await fetch(data.signedUrl)
-
-        if (!response.ok) {
-          throw new Error('Document download failed.')
-        }
-
-        const blob = await response.blob()
-        const url = URL.createObjectURL(blob)
-
-        const anchor =
-          window.document.createElement('a')
-
-        anchor.href = url
-        anchor.download =
-          document.fileName || 'document'
-
-        window.document.body.appendChild(anchor)
-        anchor.click()
-        anchor.remove()
-
-        URL.revokeObjectURL(url)
-      } else {
-        window.open(
-          data.signedUrl,
-          '_blank',
-          'noopener,noreferrer',
-        )
-      }
+      await downloadStoredDocument(
+        document.id,
+        getDisplayName(document),
+      )
     } catch (cause) {
       console.error(
         '[FolderManagement] Document access failed:',
@@ -1217,6 +1189,7 @@ export default function FolderManagement() {
           ? cause.message
           : 'Unable to access the document.',
       )
+      if (!download) setFailedViewDocument(document)
     } finally {
       setBusyDocumentId(null)
     }
@@ -1598,6 +1571,15 @@ export default function FolderManagement() {
               />
 
               {error}
+              {failedViewDocument && (
+                <button
+                  type="button"
+                  onClick={() => void openDocument(failedViewDocument, false)}
+                  className="font-semibold underline"
+                >
+                  Retry
+                </button>
+              )}
             </div>
           )}
 
@@ -1754,9 +1736,9 @@ export default function FolderManagement() {
                       <div className="min-w-0 flex-1">
                         <p
                           className="truncate font-medium text-slate-900 dark:text-white"
-                          title={document.fileName}
+                          title={getDisplayName(document)}
                         >
-                          {document.fileName}
+                          {getDisplayName(document)}
                         </p>
 
                         <p className="text-xs text-slate-500 dark:text-slate-400">

@@ -17,10 +17,12 @@ import {
 
 import { useAuthContext } from '../../context/AuthContext'
 import { supabase } from '../../supabase/config'
+import OpenDocumentButton from '../../components/files/OpenDocumentButton'
 import {
   permanentlyDeleteDocument,
   updateDocumentStatus,
 } from '../../supabase/documents'
+import { getDisplayName } from '../../utils/fileNames'
 
 type DocumentStatus =
   | 'draft'
@@ -464,16 +466,18 @@ export default function TrashFiles() {
     previousStatus: string,
     newStatus: string,
   ): Promise<void> => {
-    const filename = doc.fileName || ''
+    const filename = getDisplayName({
+      fileName: doc.fileName || doc.name,
+    })
 
     const { error } = await supabase.from('audit_logs').insert({
       action,
       actor: userName,
-      target: filename || doc.name,
+      target: filename,
       category: 'Document Management',
       document_id:
         action === 'Document Permanently Deleted' ? null : doc.id,
-      document_name: filename || doc.name,
+      document_name: filename,
       timestamp: new Date().toISOString(),
       metadata: {
         actorUserId: userId,
@@ -958,7 +962,6 @@ export default function TrashFiles() {
                         <span>Deleted {folder.deletedDate}</span>
                         <span>By {folder.deletedBy}</span>
                       </div>
-
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
                           Folder in Trash
@@ -1008,9 +1011,13 @@ export default function TrashFiles() {
                           <div className="min-w-0 flex-1">
                             <p
                               className="truncate text-sm font-medium"
-                              title={doc.fileName || doc.name}
+                              title={getDisplayName({
+                                fileName: doc.fileName || doc.name,
+                              })}
                             >
-                              {doc.fileName || doc.name}
+                              {getDisplayName({
+                                fileName: doc.fileName || doc.name,
+                              })}
                             </p>
                             <p className="text-xs text-slate-500 dark:text-slate-400">
                               {doc.size}
@@ -1019,6 +1026,11 @@ export default function TrashFiles() {
                               {doc.originalStatus || 'Not recorded'}
                             </p>
                           </div>
+                          <OpenDocumentButton
+                            documentId={doc.id}
+                            label="View"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900"
+                          />
                         </div>
                       ))
                     )}
@@ -1066,10 +1078,17 @@ export default function TrashFiles() {
                   </div>
                 </div>
 
-                {renderActionButtons({
-                  kind: 'document',
-                  document: file,
-                })}
+                <div className="flex flex-wrap items-center gap-2">
+                  <OpenDocumentButton
+                    documentId={file.id}
+                    label="View"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900"
+                  />
+                  {renderActionButtons({
+                    kind: 'document',
+                    document: file,
+                  })}
+                </div>
               </div>
             </motion.div>
           ))}

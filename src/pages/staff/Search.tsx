@@ -20,7 +20,11 @@ import {
   type InstitutionDocument,
 } from '../../supabase/documents'
 import { useAuthContext } from '../../context/AuthContext'
-import { supabase } from '../../supabase/config'
+import {
+  downloadStoredDocument,
+  openStoredDocument,
+} from '../../utils/openStoredDocument'
+import { getDisplayName, normalizeForCompare } from '../../utils/fileNames'
 const DOCUMENTS_PER_PAGE = 10
 // Only these three format groups are supported.
 // JPG and JPEG are treated as one format.
@@ -206,7 +210,7 @@ function getCategoryLabel(
 function getDocumentFormat(
   doc: InstitutionDocument
 ): DocumentFormat | null {
-  const fileName = cleanString(doc.fileName)
+  const fileName = cleanString(getDisplayName(doc))
     .split(/[?#]/)[0]
     .toLowerCase()
   const extensionMatch = fileName.match(
@@ -301,6 +305,8 @@ export default function StaffSearch() {
     InstitutionDocument[]
   >([])
   const [fileError, setFileError] = useState('')
+  const [failedViewDocument, setFailedViewDocument] =
+    useState<InstitutionDocument | null>(null)
   const [loading, setLoading] = useState(true)
   const [currentPage, setCurrentPage] = useState(1)
   useEffect(() => {
@@ -440,7 +446,8 @@ export default function StaffSearch() {
           extractedFields.author,
           extractedFields.from,
           extractedFields.to,
-          doc.fileName,
+          getDisplayName(doc),
+          normalizeForCompare(getDisplayName(doc)),
           doc.extractedText,
           doc.departmentId,
           category,
@@ -490,59 +497,22 @@ export default function StaffSearch() {
     startIndex,
     endIndex
   )
-  // Fetch the permanent Storage path instead of reusing an expired signed URL.
-  const getDocumentBlob = async (documentId: string): Promise<Blob> => {
-    const { data: record, error: recordError } = await supabase
-      .from('documents')
-      .select('storage_path')
-      .eq('id', documentId)
-      .single()
-    if (recordError) throw recordError
-    if (!record?.storage_path) {
-      throw new Error('This document has no Storage path.')
-    }
-    const { data, error } = await supabase.storage
-      .from('documents')
-      .download(record.storage_path)
-    if (error) throw error
-    if (!data) throw new Error('The document could not be downloaded.')
-    return data
-  }
   const viewDocument = async (doc: InstitutionDocument) => {
-    // Create the tab synchronously so browsers do not block it as a popup.
-    const tab = window.open('about:blank', '_blank')
-    if (!tab) {
-      setFileError('Please allow pop-ups to preview this document.')
-      return
-    }
     try {
       setFileError('')
-      const blob = await getDocumentBlob(doc.id)
-      const url = URL.createObjectURL(blob)
-      if (tab.closed) {
-        URL.revokeObjectURL(url)
-        return
-      }
-      tab.location.replace(url)
-      // Keep the URL alive for the browser's document viewer.
+      setFailedViewDocument(null)
+      await openStoredDocument(doc.id)
     } catch (error) {
-      tab.close()
       console.error('[StaffSearch] View failed:', error)
       setFileError(error instanceof Error ? error.message : 'Unable to view document.')
+      setFailedViewDocument(doc)
     }
   }
   const downloadDocument = async (doc: InstitutionDocument) => {
     try {
       setFileError('')
-      const blob = await getDocumentBlob(doc.id)
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = doc.fileName || 'document'
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      setFailedViewDocument(null)
+      await downloadStoredDocument(doc.id, getDisplayName(doc))
     } catch (error) {
       console.error('[StaffSearch] Download failed:', error)
       setFileError(error instanceof Error ? error.message : 'Unable to download document.')
@@ -789,6 +759,15 @@ export default function StaffSearch() {
         {fileError && (
           <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             Unable to access document: {fileError}
+            {failedViewDocument && (
+              <button
+                type="button"
+                onClick={() => void viewDocument(failedViewDocument)}
+                className="ml-3 font-semibold underline"
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
         <div className="space-y-4">
@@ -841,7 +820,7 @@ export default function StaffSearch() {
                             <div className="flex flex-wrap items-center gap-2">
                               <h3 className="break-words font-semibold text-slate-900 dark:text-white">
                                 <HighlightText
-                                  text={doc.fileName}
+                                  text={getDisplayName(doc)}
                                   query={searchQuery}
                                 />
                               </h3>

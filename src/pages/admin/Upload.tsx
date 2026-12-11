@@ -29,14 +29,20 @@ import type { OCRResult, OCRProgress } from '../../lib/tesseract'
 
 import {
   createDocument,
-  findDuplicateDocumentByHash,
 } from '../../supabase/documents'
 import { supabase, STORAGE_BUCKET } from '../../supabase/config'
+import {
+  checkForDuplicateDocument,
+  getDuplicateConstraintWarning,
+  getDuplicateWarning,
+  isDuplicateConstraintError,
+} from '../../services/duplicateDocuments'
 
 import { useAuthContext } from '../../context/AuthContext'
 import { useAuditLog } from '../../context/AuditLogContext'
 
 import { normalizeDepartmentId } from '../../utils/department'
+import { getDisplayName, sanitizeStorageName } from '../../utils/fileNames'
 
 type AccessLevel = 'department' | 'public'
 
@@ -103,62 +109,6 @@ function isSupportedFile(file: File): boolean {
   return (
     SUPPORTED_FILE_TYPES.includes(file.type) ||
     SUPPORTED_FILE_EXTENSIONS.includes(extension)
-  )
-}
-
-function getSafeFileName(fileName: string): string {
-  return fileName
-    .trim()
-    .replace(/[^a-zA-Z0-9._-]/g, '_')
-}
-
-/**
- * Hash the file contents rather than the filename.
- * Renaming an identical file will not change its SHA-256 hash.
- */
-async function calculateFileHash(file: File): Promise<string> {
-  if (!globalThis.crypto?.subtle) {
-    throw new Error(
-      'Secure file fingerprinting is unavailable. Open the application through HTTPS or localhost and try again.',
-    )
-  }
-
-  const buffer = await file.arrayBuffer()
-  const digest = await globalThis.crypto.subtle.digest(
-    'SHA-256',
-    buffer,
-  )
-
-  return Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('')
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false
-  }
-
-  const candidate = error as {
-    code?: string
-    message?: string
-    details?: string
-    hint?: string
-  }
-
-  const combined = [
-    candidate.message,
-    candidate.details,
-    candidate.hint,
-  ]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase()
-
-  return (
-    candidate.code === '23505' ||
-    combined.includes('documents_file_hash_unique') ||
-    combined.includes('duplicate key value violates unique constraint')
   )
 }
 
@@ -529,8 +479,28 @@ export default function AdminUpload() {
       }
 
       // STEP 2: Calculate the file fingerprint.
-      computedHash = await calculateFileHash(item.file)
-
+      const queueSnapshot = fileStatesRef.current
+      const candidates = queueSnapshot.flatMap((otherItem, otherIndex) =>
+        otherIndex !== index && (otherIndex < index || otherItem.uploaded)
+          ? [{
+              file: otherItem.file,
+              fileHash: otherItem.fileHash,
+              fileName: otherItem.file.name,
+              metadata: otherItem.classification?.metadata,
+            }]
+          : [],
+      )
+      const department =
+        userProfile.department ||
+        item.classification.metadata.department ||
+        'General'
+      const duplicateCheck = await checkForDuplicateDocument({
+        file: item.file,
+        department,
+        metadata: item.classification.metadata,
+        candidates,
+      })
+      computedHash = duplicateCheck.fileHash
       updateState(index, {
         fileHash: computedHash,
         progress: {
@@ -539,101 +509,12 @@ export default function AdminUpload() {
         },
       })
 
-      // STEP 3: Compare against every other queued file.
-      // Do not rely on filenames; compare the actual file contents.
-      const queueSnapshot = fileStatesRef.current
-
-      for (let otherIndex = 0; otherIndex < queueSnapshot.length; otherIndex += 1) {
-        if (otherIndex === index) {
-          continue
-        }
-
-        const otherItem = queueSnapshot[otherIndex]
-
-        if (!otherItem) {
-          continue
-        }
-
-        // A previously submitted queue item is always a duplicate.
-        if (otherItem.uploaded) {
-          const otherHash =
-            otherItem.fileHash ??
-            (await calculateFileHash(otherItem.file))
-
-          if (otherHash === computedHash) {
-            updateState(index, {
-              status: 'error',
-              confirmed: false,
-              fileHash: computedHash,
-              error:
-                `Duplicate blocked: "${otherItem.file.name}" ` +
-                'has already been submitted.',
-              progress: {
-                status: 'Duplicate blocked',
-                progress: 0,
-              },
-            })
-            return
-          }
-
-          continue
-        }
-
-        // Check queued and previously processed files too, even if
-        // they have an unrelated OCR error.
-        const otherHash =
-          otherItem.fileHash ??
-          (await calculateFileHash(otherItem.file))
-
-        if (otherHash === computedHash) {
-          // Only the earliest identical queue entry may proceed.
-          if (otherIndex < index) {
-            updateState(index, {
-              status: 'error',
-              confirmed: false,
-              fileHash: computedHash,
-              error:
-                `Duplicate blocked: "${otherItem.file.name}" ` +
-                'contains identical file contents. Keep only one copy.',
-              progress: {
-                status: 'Duplicate blocked',
-                progress: 0,
-              },
-            })
-            return
-          }
-
-          // A later queue entry is being submitted before the earlier
-          // entry. Block it so the same contents cannot be submitted twice.
-          if (otherIndex > index) {
-            updateState(otherIndex, {
-              status: 'error',
-              confirmed: false,
-              fileHash: otherHash,
-              error:
-                `Duplicate blocked: "${item.file.name}" is another ` +
-                'copy of this file. Keep only one copy.',
-              progress: {
-                status: 'Duplicate blocked',
-                progress: 0,
-              },
-            })
-          }
-        }
-      }
-
-      // STEP 4: Check persisted documents before Storage upload.
-      const duplicate = await findDuplicateDocumentByHash(computedHash)
-
-      if (duplicate) {
+      if (duplicateCheck.duplicate) {
         updateState(index, {
           status: 'error',
           confirmed: false,
           fileHash: computedHash,
-          error:
-            `Upload blocked. An identical file already exists` +
-            `${duplicate.fileName ? ` as "${duplicate.fileName}"` : ''}. ` +
-            'Renaming the file does not bypass duplicate detection.',
+          error: getDuplicateWarning(duplicateCheck.duplicate),
           progress: {
             status: 'Duplicate blocked',
             progress: 0,
@@ -644,7 +525,7 @@ export default function AdminUpload() {
 
       // STEP 5: Prepare the Storage path only after duplicate checks pass.
       const timestamp = Date.now()
-      const safeName = getSafeFileName(item.file.name)
+      const safeName = sanitizeStorageName(item.file.name)
 
       storagePath =
         `admin-documents/${user.id}/${timestamp}_${safeName}`
@@ -694,11 +575,6 @@ export default function AdminUpload() {
         normalizeAccessLevel(
           correctedMetadata.suggestedAccessLevel,
         )
-
-      const department =
-        correctedMetadata.department ||
-        userProfile.department ||
-        'General'
 
       const departmentId = normalizeDepartmentId(department)
 
@@ -830,10 +706,9 @@ export default function AdminUpload() {
     } catch (error) {
       console.error('[AdminUpload] Upload failed:', error)
 
-      const duplicateError = isUniqueViolation(error)
-
+      const duplicateError = isDuplicateConstraintError(error)
       const errorMessage = duplicateError
-        ? 'Upload blocked. An identical document already exists. Renaming the file does not bypass duplicate detection.'
+        ? getDuplicateConstraintWarning()
         : error instanceof Error
           ? error.message
           : 'Upload failed.'
@@ -1058,7 +933,7 @@ export default function AdminUpload() {
 
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium text-slate-900 dark:text-white">
-                            {item.file.name}
+                            {getDisplayName({ fileName: item.file.name })}
                           </p>
 
                           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -1219,7 +1094,7 @@ export default function AdminUpload() {
                     <OCRVerificationPanel
                       key={index}
                       classification={item.classification}
-                      fileName={item.file.name}
+                      fileName={getDisplayName({ fileName: item.file.name })}
                       ocrText={item.result?.text || ''}
                       ocrConfidence={item.result?.confidence ?? 0}
                       isAdmin={true}
@@ -1235,7 +1110,7 @@ export default function AdminUpload() {
                   return (
                     <OCRResultPanel
                       key={index}
-                      fileName={item.file.name}
+                      fileName={getDisplayName({ fileName: item.file.name })}
                       result={item.result}
                       onDismiss={() => removeFile(index)}
                     />

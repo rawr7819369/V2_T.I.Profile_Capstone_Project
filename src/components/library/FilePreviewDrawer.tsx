@@ -1,5 +1,6 @@
 import { Download, Eye, FileText, MessageSquare, ScanSearch, Share2, Tag, History, X } from 'lucide-react'
 import type { LibraryFile } from '../../types/library'
+import OpenDocumentButton from '../files/OpenDocumentButton'
 import { OcrStatusBadge, RiskBadge } from './StatusBadge'
 
 interface FilePreviewDrawerProps {
@@ -96,6 +97,11 @@ export default function FilePreviewDrawer({ file, open, onClose }: FilePreviewDr
         </div>
 
         <div className="flex flex-wrap gap-3 border-t border-slate-200 px-6 py-4">
+          <OpenDocumentButton
+            documentId={file.id}
+            label="View original document"
+            className="inline-flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50"
+          />
           <button type="button" className="inline-flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700">
             <Download className="h-4 w-4" />
             Download

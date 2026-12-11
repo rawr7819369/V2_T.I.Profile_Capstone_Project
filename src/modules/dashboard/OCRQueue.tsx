@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import DashboardCard from '../../components/admin/DashboardCard'
 import { useTheme } from '../../components/admin/ThemeContext'
 import { useAdminDocuments } from '../../hooks/useAdminDocuments'
+import { getDisplayName } from '../../utils/fileNames'
 
 interface OCRQueueProps {
   isDark?: boolean
@@ -73,7 +74,7 @@ export default function OCRQueue({
                         : 'text-slate-800'
                     }`}
                   >
-                    {doc.metadata?.title || doc.fileName}
+                    {getDisplayName(doc)}
                   </p>
 
                   <p
