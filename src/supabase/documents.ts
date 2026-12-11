@@ -1015,6 +1015,7 @@ export async function searchDocuments(
         `metadata->>author.ilike.%${term}%`,
         `metadata->>recipient.ilike.%${term}%`,
         `metadata->>category.ilike.%${term}%`,
+        `metadata->>documentType.ilike.%${term}%`,
         `metadata->>tags.ilike.%${term}%`,
         `metadata->extractedFields->>subject.ilike.%${term}%`,
         `metadata->extractedFields->>referenceNumber.ilike.%${term}%`,

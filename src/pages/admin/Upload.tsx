@@ -22,10 +22,14 @@ import AdminLayout from '../../layouts/AdminLayout'
 import OCRResultPanel from '../../components/ocr/OCRResultPanel'
 import OCRVerificationPanel from '../../components/ocr/OCRVerificationPanel'
 
-import { recognizeImage } from '../../lib/tesseract'
-import { classifyDocument } from '../../lib/documentClassifier'
 import type { ClassificationResult } from '../../lib/documentClassifier'
 import type { OCRResult, OCRProgress } from '../../lib/tesseract'
+import {
+  classifyOCRResult,
+  normalizeAccessLevel,
+  recognizeDocument,
+} from '../../services/documentOCR'
+import type { AccessLevel } from '../../services/documentOCR'
 
 import {
   createDocument,
@@ -43,8 +47,6 @@ import { useAuditLog } from '../../context/AuditLogContext'
 
 import { normalizeDepartmentId } from '../../utils/department'
 import { getDisplayName, sanitizeStorageName } from '../../utils/fileNames'
-
-type AccessLevel = 'department' | 'public'
 
 interface FileState {
   file: File
@@ -73,33 +75,6 @@ const SUPPORTED_FILE_EXTENSIONS = [
   '.jpg',
   '.jpeg',
 ]
-
-function normalizeAccessLevel(value: unknown): AccessLevel {
-  if (typeof value !== 'string') {
-    return 'department'
-  }
-
-  const normalized = value
-    .trim()
-    .toLowerCase()
-    .replace(/[_-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-
-  if (
-    [
-      'public',
-      'general institution',
-      'general department',
-      'general departments',
-      'institution wide',
-      'all departments',
-    ].includes(normalized)
-  ) {
-    return 'public'
-  }
-
-  return 'department'
-}
 
 function isSupportedFile(file: File): boolean {
   const extension = file.name
@@ -255,7 +230,7 @@ export default function AdminUpload() {
       ocrControllers.current.set(item.file, controller)
 
       try {
-        const result = await recognizeImage(
+        const result = await recognizeDocument(
           item.file,
           (progress) => {
             updateState(index, { progress })
@@ -271,25 +246,10 @@ export default function AdminUpload() {
           )
         }
 
-        const initialClassification = classifyDocument(
+        const classification = classifyOCRResult(
           result,
           adminDepartment,
         )
-
-        const classification: ClassificationResult = {
-          ...initialClassification,
-          metadata: {
-            ...initialClassification.metadata,
-
-            // Always use the logged-in staff member's department.
-            department: adminDepartment,
-            category: adminDepartment,
-
-            suggestedAccessLevel: normalizeAccessLevel(
-              initialClassification.metadata.suggestedAccessLevel,
-            ),
-          },
-        }
 
         updateState(index, {
           status: 'done',

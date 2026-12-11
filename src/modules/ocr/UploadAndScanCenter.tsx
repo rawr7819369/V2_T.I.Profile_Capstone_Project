@@ -11,13 +11,16 @@ import DocumentPageCapture from '../../components/ocr/DocumentPageCapture'
 import OCRResultPanel from '../../components/ocr/OCRResultPanel'
 import OCRVerificationPanel from '../../components/ocr/OCRVerificationPanel'
 
-import { recognizeImage } from '../../lib/tesseract'
 import type {
   OCRResult,
   OCRProgress,
 } from '../../lib/tesseract'
 
-import { classifyDocument } from '../../lib/documentClassifier'
+import type { ClassificationResult } from '../../lib/documentClassifier'
+import {
+  classifyOCRResult,
+  recognizeDocument,
+} from '../../services/documentOCR'
 import { isOCRLimitError } from '../../lib/ocrLimits'
 
 import {
@@ -52,7 +55,7 @@ interface FileOCRState {
 
   ocrActive?: boolean
 
-  classification: any | null
+  classification: ClassificationResult | null
 
   error: string | null
 
@@ -255,8 +258,7 @@ export default function UploadAndScanCenter({
 
             let ocrResult: OCRResult | null = null
 
-            let classification:
-              any = null
+            let classification: ClassificationResult | null = null
 
             /*
              * ==================================================
@@ -282,7 +284,7 @@ export default function UploadAndScanCenter({
                 )
 
                 const result =
-                  await recognizeImage(
+                  await recognizeDocument(
                     file,
                     (
                       progress,
@@ -360,11 +362,10 @@ export default function UploadAndScanCenter({
                   },
                 )
 
-                classification =
-                  classifyDocument(
-                    result,
-                    userProfile.department,
-                  )
+                classification = classifyOCRResult(
+                  result,
+                  userProfile.department,
+                )
 
                 console.log(
                   'Document classification:',
@@ -793,7 +794,8 @@ export default function UploadAndScanCenter({
 
       if (
         !fileState?.documentId ||
-        !userProfile
+        !userProfile ||
+        !fileState.classification
       ) {
         return
       }
@@ -802,9 +804,7 @@ export default function UploadAndScanCenter({
         if (isAdmin) {
           await updateDocumentWithOCRMetadata(
             fileState.documentId,
-            fileState
-              .classification
-              ?.metadata,
+            { ...fileState.classification.metadata },
             userProfile.uid,
             userProfile.fullName,
           )
@@ -846,7 +846,8 @@ export default function UploadAndScanCenter({
 
       if (
         !fileState?.documentId ||
-        !userProfile
+        !userProfile ||
+        !fileState.classification
       ) {
         return
       }

@@ -918,6 +918,11 @@ export default function SmartSearch() {
                           <span>
                             {doc.metadata?.category || 'Uncategorized'}
                           </span>
+                          {doc.metadata?.documentType && (
+                            <span className="capitalize">
+                              Type: {doc.metadata.documentType}
+                            </span>
+                          )}
 
                           {doc.ocrProcessed && (
                             <span className="flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
