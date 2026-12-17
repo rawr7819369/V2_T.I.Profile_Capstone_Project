@@ -33,6 +33,11 @@ dist-ssr/
 .env.*
 !.env.example
 
+# Local Scan Agent secrets; keep real pairing tokens and device settings out of Git
+/scan-agent/.env
+/scan-agent/.env.*
+!/scan-agent/.env.example
+
 # Firebase service account credentials
 **/firebase-service-account*.json
 **/*service-account*.json

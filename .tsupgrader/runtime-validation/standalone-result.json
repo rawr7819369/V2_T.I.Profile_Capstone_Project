@@ -1,0 +1,171 @@
+{
+  "planHash": "0e2fd4358e2add9d9592d42899ade85a522f5d080b1b3d98fec33c86003544ea",
+  "phase": "standalone",
+  "recordedAtUtc": "2026-12-12T05:41:19.5709745Z",
+  "retryCount": 1,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": true,
+    "setupDurationMs": 0,
+    "setupFailureOutput": null,
+    "assertions": [
+      {
+        "name": "production-build",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E ti-profile@0.0.0 build\r\n\u003E tsc -b \u0026\u0026 vite build\r\n\r\n\u001B[36mvite v8.1.4 \u001B[32mbuilding client environment for production...\u001B[36m\u001B[39m\r\n\u001B[2K\r\ntransforming...\u2713 3131 modules transformed.\r\nrendering chunks...\r\ncomputing gzip size...\r\ndist/index.html                     0.46 kB \u2502 gzip:   0.30 kB\r\ndist/assets/logo-Dc0euwih.png     108.34 kB\r\ndist/assets/index-CLSJ_EWQ.css    202.87 kB \u2502 gzip:  24.23 kB\r\ndist/assets/index-Bf86NBix.js   2,886.02 kB \u2502 gzip: 830.51 kB\r\n\r\n\u001B[32m\u2713 built in 1.41s\u001B[39m\r\n\u001B[33m[plugin builtin:vite-reporter] \r\n(!) Some chunks are larger than 500 kB after minification. Consider:\r\n- Using dynamic import() to code-split the application\r\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\r\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\u001B[39m\r\n",
+        "durationMs": 15573
+      },
+      {
+        "name": "tests-pass",
+        "kind": "process",
+        "verificationMethod": "test-results",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E ti-profile@0.0.0 test\r\n\u003E vitest run\r\n\r\n\r\n RUN  v5.1.2 C:/Users/Erin/capstonetip - Copy/capstonetip\r\n\r\n\r\n Test Files  5 passed (5)\r\n      Tests  48 passed (48)\r\n   Start at  13:40:56\r\n   Duration  952ms (tests 42%, import 34%, transform 21%, worker 3%)\r\n\r\n",
+        "durationMs": 2000,
+        "testResults": {
+          "testFramework": "vitest",
+          "runnerDetectedFrom": "package_json",
+          "testsTotal": 48,
+          "testsPassed": 48,
+          "testsFailed": 0,
+          "testsSkipped": 0,
+          "parseFailed": false
+        }
+      },
+      {
+        "name": "lint-pass",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": false,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 1,
+        "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E ti-profile@0.0.0 lint\r\n\u003E eslint .\r\n\r\n\r\nC:\\Users\\Erin\\capstonetip - Copy\\capstonetip\\src\\components\\admin\\ActiveStaffCount.tsx\r\n  43:10  error    Error: Calling setState synchronously within an effect can trigger cascading renders\r\n\r\nEffects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:\r\n* Update external systems with the latest state from React.\r\n* Subscribe for updates from some external system, calling setState in a callback function when external state changes.\r\n\r\nCalling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).\r\n\r\nC:\\Users\\Erin\\capstonetip - Copy\\capstonetip\\src\\components\\admin\\ActiveStaffCount.tsx:43:10\r\n  41 |     if (!userProfile) return\r\n  42 |\r\n\u003E 43 |     void loadStaffCount()\r\n     |          ^^^^^^^^^^^^^^ Avoid calling setState() directly within an effect\r\n  44 |\r\n  45 |     const channel = supabase\r\n  46 |       .channel(\u0027admin-staff-count\u0027)  react-hooks/set-state-in-effect\r\n  68:6   warning  React Hook useEffect has a missing dependency: \u0027userProfile\u0027. Either include it or remove the dependency array                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       react-hooks/exhaustive-deps\r\n\r\nC:\\Users\\Erin\\capstonetip - Copy\\capstonetip\\src\\components\\admin\\AdminOCRMetadataReview.tsx\r\n  939:5  error  Error: Calling setState synchronously within an effect can trigger cascading renders\r\n\r\nEffects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:\r\n* Update external systems with the latest state from React.\r\n* Subscribe for updates from some external system, calling setState in a callback function when external state changes.\r\n\r\nCalling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).\r\n\r\nC:\\Users\\Erin\\capstonetip - Copy\\capstonetip\\src\\components\\admin\\AdminOCRMetadataReview.tsx:939:5\r\n  937 |     if (!readOnly) return\r\n  938 |\r\n\u003E 939 |     setEditing(false)\r\n      |     ^^^^^^^^^^ Avoid calling setState() directly within an effect\r\n  940 |     setSaved(false)\r\n  941 |     setHasConfirmed(false)\r\n  942 |     setErrorMessage(\u0027\u0027)  react-hooks/set-state-in-effect\r\n\r\nC:\\Users\\Erin\\capstonetip - Copy\\capstonetip\\src\\components\\admin\\AuditLogViewer.tsx\r\n   48:39  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\r\n   91:68  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\r\n  107:64  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\r\n\r\nC:\\Users\\Erin\\capstonetip - Copy\\capstonetip\\src\\components\\a\n\u2026[truncated]",
+        "durationMs": 21223
+      },
+      {
+        "name": "simulated-scan-agent-runtime",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E ti-profile-scan-agent@0.1.0 test:simulated\r\n\u003E node src/smoke-test.js\r\n\r\n",
+        "durationMs": 674
+      }
+    ],
+    "executions": [
+      {
+        "source": "production-build",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "run",
+          "build"
+        ],
+        "cwd": "C:\\Users\\Erin\\capstonetip - Copy\\capstonetip",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.19.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "11.12.1",
+        "cleanup": {
+          "RootProcessId": 27716,
+          "Completed": true,
+          "ProcessesObserved": 11,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
+      },
+      {
+        "source": "tests-pass",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "test"
+        ],
+        "cwd": "C:\\Users\\Erin\\capstonetip - Copy\\capstonetip",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.19.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "11.12.1",
+        "cleanup": {
+          "RootProcessId": 8468,
+          "Completed": true,
+          "ProcessesObserved": 16,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
+      },
+      {
+        "source": "lint-pass",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "run",
+          "lint"
+        ],
+        "cwd": "C:\\Users\\Erin\\capstonetip - Copy\\capstonetip",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.19.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "11.12.1",
+        "cleanup": {
+          "RootProcessId": 4796,
+          "Completed": true,
+          "ProcessesObserved": 7,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
+      },
+      {
+        "source": "simulated-scan-agent-runtime",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "--prefix",
+          "scan-agent",
+          "run",
+          "test:simulated"
+        ],
+        "cwd": "C:\\Users\\Erin\\capstonetip - Copy\\capstonetip",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.19.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "11.12.1",
+        "cleanup": {
+          "RootProcessId": 27792,
+          "Completed": true,
+          "ProcessesObserved": 7,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
+      }
+    ]
+  }
+}

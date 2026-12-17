@@ -226,6 +226,9 @@ export default function Topbar({
           sub: 'OCR Document Review',
         }
 
+      case '/admin/scanned':
+        return { main: 'Documents', sub: 'Scanned Document' }
+
       case '/admin/search':
       case '/smart-search':
         return { main: 'Dashboard', sub: 'Smart Search' }

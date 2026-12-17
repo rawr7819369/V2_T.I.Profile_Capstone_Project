@@ -20,15 +20,19 @@ export default function OCRUploadPage({
             <ScanLine size={16} /> OCR Center
           </div>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            Upload &amp; Scan Center
+            {enablePageCapture ? 'Scan Hardcopy Document' : 'Upload & Scan Center'}
           </h1>
           <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
             <button type="button" onClick={() => navigate('/ocr-center/overview')} className="hover:text-slate-900 dark:hover:text-slate-100">OCR Center</button>
             <ChevronRight size={14} />
-            <span className="font-semibold text-slate-900 dark:text-slate-100">Upload &amp; Scan</span>
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              {enablePageCapture ? 'Scanned Document' : 'Upload & Scan'}
+            </span>
           </p>
           <p className="mt-3 max-w-2xl text-sm text-slate-600 dark:text-slate-400">
-            Drop image files (PNG, JPEG, TIFF, PDF) for real-time <strong>Tesseract.js OCR</strong> processing. Extracted text, confidence scores, document metadata, and per-word heat maps are shown instantly. DOCX uploads are queued for review.
+            {enablePageCapture
+              ? 'Scan hardcopy pages or add JPG, PNG, or PDF files to create one document.'
+              : <>Drop image files (PNG, JPEG, TIFF, PDF) for real-time <strong>Tesseract.js OCR</strong> processing. Extracted text, confidence scores, document metadata, and per-word heat maps are shown instantly. DOCX uploads are queued for review.</>}
           </p>
         </section>
 

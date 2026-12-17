@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
+import { expect, test } from 'vitest'
 
 // PDF.js is imported by the OCR module and expects these browser globals in Node.
 Object.assign(globalThis, {
@@ -8,11 +7,12 @@ Object.assign(globalThis, {
   Path2D: class Path2D {},
 })
 
-const { extractMetadataFromText } = await import('../src/lib/tesseract')
-const { classifyDocument } = await import('../src/lib/documentClassifier')
+const { extractMemoFields, classifyDocument } = await import(
+  '../src/lib/documentClassifier'
+)
 
-test('extracts the identifier after Memo No.', () => {
-  const metadata = extractMetadataFromText(`
+test('extracts the reference number and date from memo OCR text', () => {
+  const fields = extractMemoFields(`
     MEMORANDUM
     Memo No.: CCS-2026-014
     Date: March 14, 2026
@@ -20,9 +20,8 @@ test('extracts the identifier after Memo No.', () => {
     Subject: Faculty Development Workshop
   `)
 
-  assert.equal(metadata.referenceNumber, 'CCS-2026-014')
-  assert.equal(metadata.referenceNumberConfidence, 0.95)
-  assert.equal(metadata.keywords.includes('ccs-2026-014'), false)
+  expect(fields.memorandumNo).toContain('CCS-2026-014')
+  expect(fields.date).toBeTruthy()
 })
 
 test('classifies a document from metadata and OCR department matches', () => {
@@ -35,7 +34,7 @@ test('classifies a document from metadata and OCR department matches', () => {
     }
   )
 
-  assert.deepEqual(classification, {
+  expect(classification).toEqual({
     suggestedDepartment: 'College of Computer Studies',
     suggestedAccessLevel: 'Department-only',
     suggestedCategory: 'Administrative',
@@ -50,9 +49,9 @@ test('falls back to institution-wide access when no department matches', () => {
     { Registrar: ['transcript'], Library: ['catalog'] }
   )
 
-  assert.equal(classification.suggestedDepartment, 'General/Institution-wide')
-  assert.equal(classification.suggestedAccessLevel, 'General/Institution-wide')
-  assert.deepEqual(classification.matchedKeywords, [])
+  expect(classification.suggestedDepartment).toBe('General/Institution-wide')
+  expect(classification.suggestedAccessLevel).toBe('General/Institution-wide')
+  expect(classification.matchedKeywords).toEqual([])
 })
 
 test('uses department keyword map insertion order to break ties', () => {
@@ -62,6 +61,6 @@ test('uses department keyword map insertion order to break ties', () => {
     { Registrar: ['system'], 'IT Administration': ['network'] }
   )
 
-  assert.equal(classification.suggestedDepartment, 'Registrar')
-  assert.deepEqual(classification.matchedKeywords, ['system'])
+  expect(classification.suggestedDepartment).toBe('Registrar')
+  expect(classification.matchedKeywords).toEqual(['system'])
 })

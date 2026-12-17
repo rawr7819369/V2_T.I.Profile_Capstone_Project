@@ -114,7 +114,7 @@ export default function Topbar({
       '/staff': 'Dashboard',
       '/staff/dashboard': 'Dashboard',
       '/staff/upload': 'Upload Document',
-      '/staff/scan': 'Scan Document',
+      '/staff/scan': 'Scan Hardcopy Document',
       '/staff/ocr-review': 'OCR Review',
       '/staff/search': 'Search Documents',
       '/staff/submitted': 'Submitted Documents',

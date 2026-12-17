@@ -6,6 +6,10 @@ This template provides a minimal setup to get React working in Vite with HMR and
 
 PDF OCR defaults to a maximum file size of 50 MiB and 300 pages per document. Override these build-time limits with `VITE_OCR_MAX_PDF_SIZE_MB` and `VITE_OCR_MAX_PDF_PAGES`. The size limit is checked before reading the PDF; the page limit is checked before rendering or OCR.
 
+## Scanned Document input
+
+The Staff and Admin Scanned Document pages use the same controls. **Input method** selects **Scanner (local agent)** or **Add file**. In the scanner settings, **Scan from** selects **Flatbed** or **Document feeder** when the device supports both; **Duplex** is shown only for a duplex-capable device when **Document feeder** is selected. After the device list loads, the status reports the number of available scanners. If the list cannot be loaded, the status identifies that error.
+
 Currently, two official plugins are available:
 
 - [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)

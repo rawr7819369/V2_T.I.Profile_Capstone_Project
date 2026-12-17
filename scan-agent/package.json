@@ -1,0 +1,13 @@
+{
+  "name": "ti-profile-scan-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test:simulated": "node src/smoke-test.js"
+  }
+}

@@ -890,23 +890,21 @@ export default function UploadAndScanCenter({
             UPLOAD ZONE
         =================================================== */}
         <div className="rounded-[28px] border border-yellow-500/20 bg-white/90 p-5 shadow-[0_20px_50px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-slate-950/95">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
-                Upload & OCR
-              </h3>
-
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                Drop image files or PDFs
-                for real Tesseract OCR
-                processing.
-              </p>
+          {!enablePageCapture && (
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+                  Upload & OCR
+                </h3>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  Drop image files or PDFs for real Tesseract OCR processing.
+                </p>
+              </div>
+              <div className="rounded-full bg-yellow-400/15 p-2 text-yellow-600 dark:text-yellow-300">
+                <FileCheck2 className="h-4 w-4" />
+              </div>
             </div>
-
-            <div className="rounded-full bg-yellow-400/15 p-2 text-yellow-600 dark:text-yellow-300">
-              <FileCheck2 className="h-4 w-4" />
-            </div>
-          </div>
+          )}
 
           {enablePageCapture && (
             <div className="mt-4">
@@ -914,13 +912,11 @@ export default function UploadAndScanCenter({
             </div>
           )}
 
-          <div className="mt-4">
-            <OCRUploadZone
-              onFilesAdded={
-                handleFilesAdded
-              }
-            />
-          </div>
+          {!enablePageCapture && (
+            <div className="mt-4">
+              <OCRUploadZone onFilesAdded={handleFilesAdded} />
+            </div>
+          )}
 
           {uploadMessage ? (
             <p className="mt-3 text-sm font-medium text-emerald-600 dark:text-emerald-400">
